@@ -1028,13 +1028,28 @@ async def paddle_webhook(request: Request):
 
 @app.post("/api/analyze")
 def start_analyze(req: AnalyzeRequest):
-    video_id = extract_video_id(req.url.strip())
+    raw_url = req.url.strip()
+    if raw_url.startswith("local://"):
+        video_id = raw_url[len("local://"):].strip("/")
+        if not video_id:
+            raise HTTPException(status_code=400, detail="Invalid local video ID.")
+        if not _find_video_file(video_id):
+            raise HTTPException(
+                status_code=404,
+                detail="Local video file is no longer cached on the server.",
+            )
+        api_key = resolve_groq_api_key(req.groq_key)
+        if not api_key:
+            raise HTTPException(status_code=400, detail="GROQ_API_KEY is missing. Add it in Settings.")
+        return _queue_analysis(video_id, f"local://{video_id}", req.force, api_key, req.audience_niche)
+
+    video_id = extract_video_id(raw_url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL.")
     api_key = resolve_groq_api_key(req.groq_key)
     if not api_key:
         raise HTTPException(status_code=400, detail="GROQ_API_KEY is missing. Add it in Settings.")
-    return _queue_analysis(video_id, req.url.strip(), req.force, api_key, req.audience_niche)
+    return _queue_analysis(video_id, raw_url, req.force, api_key, req.audience_niche)
 
 
 @app.post("/api/analyze/batch")

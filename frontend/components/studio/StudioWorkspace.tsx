@@ -233,8 +233,16 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
 
   const loadVideoRef = useRef(loadVideo);
   loadVideoRef.current = loadVideo;
+  const queryForce = searchParams.get("force") === "true";
   useEffect(() => {
-    loadVideoRef.current();
+    if (queryForce && typeof window !== "undefined") {
+      // Strip force=true from the URL so refreshing later won't re-trigger re-analysis
+      const url = new URL(window.location.href);
+      url.searchParams.delete("force");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+    loadVideoRef.current(queryForce);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId]);
 
   useEffect(() => {
