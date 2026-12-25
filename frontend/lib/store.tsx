@@ -6,9 +6,12 @@ import type { ExportItem } from "@/components/export-drawer";
 import { apiFetch, safeJson } from "@/lib/api";
 import {
   deleteLocalVideo,
+  getLocalLoadTiming,
   listLocalRecent,
   saveLocalAnalysis,
+  saveLocalLoadTiming,
   saveLocalVideoBlob,
+  type LoadTiming,
 } from "@/lib/localLibrary";
 import { toast } from "sonner";
 import { DiagnosticsModal } from "@/components/desktop/DiagnosticsModal";
@@ -27,7 +30,7 @@ export interface ActiveJob {
 }
 
 const INITIAL_STEPS: Step[] = [
-  { id: "download", label: "Downloading", status: "pending" },
+  { id: "download", label: "Loading", status: "pending" },
   { id: "audio", label: "Extracting audio", status: "pending" },
   { id: "transcribe", label: "Transcribing", status: "pending" },
   { id: "moments", label: "Finding moments", status: "pending" },
@@ -55,8 +58,8 @@ interface AppContextType {
   activeJobs: Record<string, ActiveJob>;
   updateJobAnalysis: (videoId: string, analysis: Analysis) => void;
   startJob: (videoId: string, targetUrl: string, force?: boolean) => Promise<Analysis | null>;
-  uploadLocalFile: (file: File) => Promise<string | null>;
-  uploadLocalFiles: (files: File[]) => Promise<string[]>;
+  uploadLocalFile: (file: File, startedAtMs?: number) => Promise<string | null>;
+  uploadLocalFiles: (files: File[], startedAtMs?: number) => Promise<string[]>;
   startBackgroundPoll: (jobId: string, videoId: string) => void;
   getJob: (videoId: string) => ActiveJob | undefined;
   recentVideos: RecentItem[];
@@ -130,6 +133,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
   const abortControllersRef = useRef<Record<string, AbortController>>({});
   const requestIdsRef = useRef<Record<string, number>>({});
+  const loadTimingsRef = useRef<Record<string, LoadTiming>>({});
 
   useEffect(() => {
     let mounted = true;
@@ -609,12 +613,42 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const trackLocalJob = useCallback(
-    (jobId: string, videoId: string) => {
+    (jobId: string, videoId: string, loadTiming?: LoadTiming) => {
+      const effectiveTiming =
+        loadTiming || loadTimingsRef.current[videoId] || getLocalLoadTiming(videoId) || undefined;
+      if (effectiveTiming) {
+        loadTimingsRef.current[videoId] = effectiveTiming;
+        saveLocalLoadTiming(videoId, effectiveTiming);
+      }
+
+      const mergeStepsWithLoadTiming = (incomingSteps: Step[]): Step[] => {
+        const timing = loadTimingsRef.current[videoId] || getLocalLoadTiming(videoId);
+        return incomingSteps.map((s) => {
+          if (s.id === "download") {
+            return {
+              ...s,
+              label: "Loading",
+              status: "done" as const,
+              started_at: timing?.started_at ?? s.started_at,
+              ended_at: timing?.ended_at ?? s.ended_at,
+            };
+          }
+          return s;
+        });
+      };
+
+      const now = Date.now();
       const initialSteps = INITIAL_STEPS.map((s) =>
         s.id === "download"
-          ? { ...s, label: "Preparing media", status: "done" as const, started_at: Date.now(), ended_at: Date.now() }
+          ? {
+              ...s,
+              label: "Loading",
+              status: "done" as const,
+              started_at: effectiveTiming?.started_at ?? now,
+              ended_at: effectiveTiming?.ended_at ?? now,
+            }
           : s.id === "audio"
-          ? { ...s, status: "running" as const, started_at: Date.now() }
+          ? { ...s, status: "running" as const, started_at: now }
           : s
       );
 
@@ -628,7 +662,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           steps: initialSteps,
           analysis: null,
           error: null,
-          startedAt: Date.now(),
+          startedAt: effectiveTiming?.started_at ?? now,
         },
       }));
 
@@ -645,7 +679,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
                 ...prev,
                 [videoId]: {
                   ...prev[videoId],
-                  steps: job.steps || prev[videoId].steps,
+                  steps: mergeStepsWithLoadTiming(job.steps || prev[videoId].steps),
                 },
               };
             });
@@ -680,7 +714,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadLocalFile = useCallback(
-    async (file: File): Promise<string | null> => {
+    async (file: File, startedAtMs?: number): Promise<string | null> => {
+      const uploadStartedAt = startedAtMs ?? Date.now();
       try {
         const formData = new FormData();
         formData.append("file", file);
@@ -702,11 +737,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
               : JSON.stringify(rawErr);
           throw new Error(errMsg);
         }
+        const uploadEndedAt = Date.now();
         const jobId: string = body.id;
         const videoId: string = body.video_id;
         // Persist the actual uploaded video file strictly in the user's browser (IndexedDB)
         void saveLocalVideoBlob(videoId, file);
-        trackLocalJob(jobId, videoId);
+        trackLocalJob(jobId, videoId, { started_at: uploadStartedAt, ended_at: uploadEndedAt });
         return videoId;
       } catch (err: any) {
         toast.error(err?.message || "Failed to upload file");
@@ -717,7 +753,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadLocalFiles = useCallback(
-    async (files: File[]): Promise<string[]> => {
+    async (files: File[], startedAtMs?: number): Promise<string[]> => {
+      const batchStartedAt = startedAtMs ?? Date.now();
       const supportedExt = /\.(mp4|mov|mkv|webm|m4v|mp3|wav|m4a|aac|ogg|flac)$/i;
       const valid = files.filter((f) => supportedExt.test(f.name) && f.size >= 100);
       if (valid.length === 0) {
@@ -729,7 +766,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       const concurrency = 3;
       for (let i = 0; i < batch.length; i += concurrency) {
         const chunk = batch.slice(i, i + concurrency);
-        const results = await Promise.allSettled(chunk.map((file) => uploadLocalFile(file)));
+        const results = await Promise.allSettled(
+          chunk.map((file) => uploadLocalFile(file, batchStartedAt))
+        );
         for (const r of results) {
           if (r.status === "fulfilled" && r.value) queuedIds.push(r.value);
         }

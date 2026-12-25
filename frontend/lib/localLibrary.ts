@@ -4,8 +4,39 @@ import type { Analysis, RecentItem } from "@/lib/types";
 
 const RECENT_KEY = "catch_studio_recent_videos";
 const ANALYSIS_PREFIX = "catch_studio_analysis_";
+const LOAD_TIMING_PREFIX = "catch_studio_load_timing_";
 const IDB_NAME = "catch_studio_media";
 const IDB_STORE = "videos";
+
+export interface LoadTiming {
+  started_at: number;
+  ended_at: number;
+}
+
+export function saveLocalLoadTiming(videoId: string, timing: LoadTiming): void {
+  if (typeof window === "undefined" || !videoId) return;
+  try {
+    localStorage.setItem(`${LOAD_TIMING_PREFIX}${videoId}`, JSON.stringify(timing));
+  } catch {}
+}
+
+export function getLocalLoadTiming(videoId: string): LoadTiming | null {
+  if (typeof window === "undefined" || !videoId) return null;
+  try {
+    const raw = localStorage.getItem(`${LOAD_TIMING_PREFIX}${videoId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.started_at === "number" &&
+      typeof parsed.ended_at === "number" &&
+      parsed.ended_at >= parsed.started_at
+    ) {
+      return { started_at: parsed.started_at, ended_at: parsed.ended_at };
+    }
+  } catch {}
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Metadata + Clips persistence (localStorage)
@@ -138,6 +169,7 @@ export async function deleteLocalVideo(videoId: string): Promise<void> {
   if (typeof window === "undefined" || !videoId) return;
   try {
     localStorage.removeItem(`${ANALYSIS_PREFIX}${videoId}`);
+    localStorage.removeItem(`${LOAD_TIMING_PREFIX}${videoId}`);
     const next = listLocalRecent().filter((x) => x.id !== videoId);
     writeLocalRecent(next);
   } catch {}

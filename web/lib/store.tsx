@@ -21,11 +21,40 @@ export interface ActiveJob {
 }
 
 const INITIAL_STEPS: Step[] = [
-  { id: "download", label: "Downloading", status: "pending" },
+  { id: "download", label: "Loading", status: "pending" },
   { id: "audio", label: "Extracting audio", status: "pending" },
   { id: "transcribe", label: "Transcribing", status: "pending" },
   { id: "moments", label: "Finding moments", status: "pending" },
 ];
+
+const LOAD_TIMING_PREFIX = "catch_studio_load_timing_";
+
+type LoadTiming = { started_at: number; ended_at: number };
+
+function saveLoadTiming(videoId: string, timing: LoadTiming) {
+  if (typeof window === "undefined" || !videoId) return;
+  try {
+    localStorage.setItem(`${LOAD_TIMING_PREFIX}${videoId}`, JSON.stringify(timing));
+  } catch {}
+}
+
+function readLoadTiming(videoId: string): LoadTiming | null {
+  if (typeof window === "undefined" || !videoId) return null;
+  try {
+    const raw = localStorage.getItem(`${LOAD_TIMING_PREFIX}${videoId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.started_at === "number" &&
+      typeof parsed.ended_at === "number" &&
+      parsed.ended_at >= parsed.started_at
+    ) {
+      return { started_at: parsed.started_at, ended_at: parsed.ended_at };
+    }
+  } catch {}
+  return null;
+}
 
 interface AppContextType {
   url: string;
@@ -51,8 +80,8 @@ interface AppContextType {
   activeJobs: Record<string, ActiveJob>;
   updateJobAnalysis: (videoId: string, analysis: Analysis) => void;
   startJob: (videoId: string, targetUrl: string, force?: boolean) => Promise<Analysis | null>;
-  uploadLocalFile: (file: File) => Promise<string | null>;
-  uploadLocalFiles: (files: File[]) => Promise<string[]>;
+  uploadLocalFile: (file: File, startedAtMs?: number) => Promise<string | null>;
+  uploadLocalFiles: (files: File[], startedAtMs?: number) => Promise<string[]>;
   importLocalFolderPath: (folderPath: string, recursive?: boolean) => Promise<{ queued: number; skipped: number } | null>;
   startBackgroundPoll: (jobId: string, videoId: string) => void;
   getJob: (videoId: string) => ActiveJob | undefined;
@@ -143,6 +172,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
   const abortControllersRef = useRef<Record<string, AbortController>>({});
   const requestIdsRef = useRef<Record<string, number>>({});
+  const loadTimingsRef = useRef<Record<string, LoadTiming>>({});
 
   useEffect(() => {
     let mounted = true;
@@ -649,12 +679,42 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const trackLocalJob = useCallback(
-    (jobId: string, videoId: string) => {
+    (jobId: string, videoId: string, loadTiming?: LoadTiming) => {
+      const effectiveTiming =
+        loadTiming || loadTimingsRef.current[videoId] || readLoadTiming(videoId) || undefined;
+      if (effectiveTiming) {
+        loadTimingsRef.current[videoId] = effectiveTiming;
+        saveLoadTiming(videoId, effectiveTiming);
+      }
+
+      const mergeStepsWithLoadTiming = (incomingSteps: Step[]): Step[] => {
+        const timing = loadTimingsRef.current[videoId] || readLoadTiming(videoId);
+        return incomingSteps.map((s) => {
+          if (s.id === "download") {
+            return {
+              ...s,
+              label: "Loading",
+              status: "done" as const,
+              started_at: timing?.started_at ?? s.started_at,
+              ended_at: timing?.ended_at ?? s.ended_at,
+            };
+          }
+          return s;
+        });
+      };
+
+      const now = Date.now();
       const initialSteps = INITIAL_STEPS.map((s) =>
         s.id === "download"
-          ? { ...s, label: "Preparing media", status: "done" as const, started_at: Date.now(), ended_at: Date.now() }
+          ? {
+              ...s,
+              label: "Loading",
+              status: "done" as const,
+              started_at: effectiveTiming?.started_at ?? now,
+              ended_at: effectiveTiming?.ended_at ?? now,
+            }
           : s.id === "audio"
-          ? { ...s, status: "running" as const, started_at: Date.now() }
+          ? { ...s, status: "running" as const, started_at: now }
           : s
       );
 
@@ -668,7 +728,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           steps: initialSteps,
           analysis: null,
           error: null,
-          startedAt: Date.now(),
+          startedAt: effectiveTiming?.started_at ?? now,
         },
       }));
 
@@ -685,7 +745,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
                 ...prev,
                 [videoId]: {
                   ...prev[videoId],
-                  steps: job.steps || prev[videoId].steps,
+                  steps: mergeStepsWithLoadTiming(job.steps || prev[videoId].steps),
                 },
               };
             });
@@ -720,7 +780,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadLocalFile = useCallback(
-    async (file: File): Promise<string | null> => {
+    async (file: File, startedAtMs?: number): Promise<string | null> => {
+      const uploadStartedAt = startedAtMs ?? Date.now();
       try {
         const formData = new FormData();
         formData.append("file", file);
@@ -742,9 +803,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
               : JSON.stringify(rawErr);
           throw new Error(errMsg);
         }
+        const uploadEndedAt = Date.now();
         const jobId: string = body.id;
         const videoId: string = body.video_id;
-        trackLocalJob(jobId, videoId);
+        trackLocalJob(jobId, videoId, { started_at: uploadStartedAt, ended_at: uploadEndedAt });
         return videoId;
       } catch (err: any) {
         toast.error(err?.message || "Failed to upload file");
@@ -755,7 +817,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadLocalFiles = useCallback(
-    async (files: File[]): Promise<string[]> => {
+    async (files: File[], startedAtMs?: number): Promise<string[]> => {
+      const batchStartedAt = startedAtMs ?? Date.now();
       const supportedExt = /\.(mp4|mov|mkv|webm|m4v|mp3|wav|m4a|aac|ogg|flac)$/i;
       const valid = files.filter((f) => supportedExt.test(f.name) && f.size >= 100);
       if (valid.length === 0) {
@@ -764,7 +827,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       }
       const queuedIds: string[] = [];
       for (const file of valid.slice(0, 50)) {
-        const vid = await uploadLocalFile(file);
+        const vid = await uploadLocalFile(file, batchStartedAt);
         if (vid) queuedIds.push(vid);
       }
       if (queuedIds.length > 1) {

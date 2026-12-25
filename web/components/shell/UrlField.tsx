@@ -53,10 +53,11 @@ export function UrlField({ variant = "bar", className }: UrlFieldProps) {
     setUploadingLabel(
       list.length === 1 ? list[0].name : `${list.length} videos`
     );
-    setUploadStartMs(Date.now());
+    const startedAt = Date.now();
+    setUploadStartMs(startedAt);
     setIsUploading(true);
     try {
-      const videoIds = await uploadLocalFiles(list);
+      const videoIds = await uploadLocalFiles(list, startedAt);
       if (videoIds.length === 1) {
         router.push(`/studio?v=${encodeURIComponent(videoIds[0])}`);
       } else if (videoIds.length > 1) {
