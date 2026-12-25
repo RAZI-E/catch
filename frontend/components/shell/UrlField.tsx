@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Film, Loader2, Upload } from "lucide-react";
 import { useAppStore } from "@/lib/store";
+import { elapsedLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 interface UrlFieldProps {
@@ -30,10 +31,18 @@ export function UrlField({ variant = "bar", className }: UrlFieldProps) {
   const router = useRouter();
   const { uploadLocalFiles } = useAppStore();
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadStartMs, setUploadStartMs] = useState<number | null>(null);
+  const [, setTick] = useState(0);
   const [uploadingLabel, setUploadingLabel] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isUploading || !uploadStartMs) return;
+    const t = setInterval(() => setTick((n) => n + 1), 250);
+    return () => clearInterval(t);
+  }, [isUploading, uploadStartMs]);
 
   const handleLocalFiles = async (files: FileList | File[] | null | undefined) => {
     if (!files || isUploading) return;
@@ -44,6 +53,7 @@ export function UrlField({ variant = "bar", className }: UrlFieldProps) {
     setUploadingLabel(
       list.length === 1 ? list[0].name : `${list.length} videos`
     );
+    setUploadStartMs(Date.now());
     setIsUploading(true);
     try {
       const videoIds = await uploadLocalFiles(list);
@@ -97,6 +107,11 @@ export function UrlField({ variant = "bar", className }: UrlFieldProps) {
                       {step.label}
                     </span>
                   </div>
+                  {isRunningStep && uploadStartMs && (
+                    <span className="text-11 text-text-muted tabular-nums">
+                      {elapsedLabel(uploadStartMs)}
+                    </span>
+                  )}
                 </div>
               );
             })}
