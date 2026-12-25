@@ -3,19 +3,14 @@
 import { Suspense, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Loader2, Settings } from "lucide-react";
-import { toast } from "sonner";
+import { Settings, User } from "lucide-react";
 import { Brand } from "@/components/shell/Brand";
 import { ThemeToggleMenu } from "@/components/shell/ThemeToggleMenu";
 import { WindowControls } from "@/components/shell/WindowControls";
 import { ShortcutsPopover } from "@/components/shortcuts-popover";
 import { SettingsModal } from "@/components/desktop/SettingsModal";
-import { ExportDrawer } from "@/components/export-drawer";
-import { AccountMenu, type AuthUser } from "@/components/auth/AccountMenu";
 import { CreditPill } from "@/components/billing/CreditPill";
-import { PricingModal } from "@/components/billing/PricingModal";
-import type { PlanTier } from "@/lib/billing/plans";
-import { apiFetch, safeJson } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useAppStore } from "@/lib/store";
 import { useLibrary } from "@/hooks/useLibrary";
 import { cn } from "@/lib/utils";
@@ -27,66 +22,16 @@ function TopBarContent() {
   const view = searchParams.get("view");
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isPricingOpen, setIsPricingOpen] = useState(false);
-  const [entitlementTier, setEntitlementTier] = useState<PlanTier>("free");
-  const [creditsRemaining, setCreditsRemaining] = useState<number>(90);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [loadingTier, setLoadingTier] = useState<PlanTier | null>(null);
-
-  const handleSelectPlan = async (tier: PlanTier, billingInterval: "monthly" | "annual") => {
-    if (tier === "free") {
-      setIsPricingOpen(false);
-      return;
-    }
-    if (loadingTier !== null) return;
-    setLoadingTier(tier);
-    try {
-      const res = await apiFetch("/api/billing/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tier,
-          interval: billingInterval,
-          ...(authUser?.email ? { email: authUser.email } : {}),
-        }),
-      });
-      const data = await safeJson(res);
-      if (!res.ok) {
-        throw new Error(data?.detail || `Checkout failed (HTTP ${res.status})`);
-      }
-      if (data?.checkout_url) {
-        window.open(data.checkout_url, "_blank", "noopener,noreferrer");
-        toast.success(`Opened Paddle Checkout for ${tier === "pro" ? "Pro" : "Studio"}`);
-        setIsPricingOpen(false);
-      } else {
-        toast.error("No checkout URL returned by Paddle.");
-      }
-    } catch (err: any) {
-      toast.error(err?.message || "Could not start Paddle Checkout");
-    } finally {
-      setLoadingTier(null);
-    }
-  };
-
-  useEffect(() => {
-    const onOpenPricing = () => setIsPricingOpen(true);
-    window.addEventListener("catch:open-pricing", onOpenPricing);
-    return () => window.removeEventListener("catch:open-pricing", onOpenPricing);
-  }, []);
   const [platform, setPlatform] = useState<string | null>(null);
-
-  useEffect(() => {
-    apiFetch("/api/entitlements/status")
-      .then(async (res) => {
-        if (!res.ok) return;
-        const data = await safeJson(res);
-        if (data?.tier) setEntitlementTier(data.tier as PlanTier);
-        if (typeof data?.credits_remaining === "number") {
-          setCreditsRemaining(data.credits_remaining);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const {
+    user: authUser,
+    entitlementTier,
+    creditsRemaining,
+    openAuthModal,
+    openAccountModal,
+    openPricingModal,
+  } = useAuth();
+  const userInitial = (authUser?.name || authUser?.email || "U").charAt(0).toUpperCase();
 
   useEffect(() => {
     // Detect desktop platform for titlebar layout adjustments
@@ -273,7 +218,7 @@ function TopBarContent() {
             <CreditPill
               tier={entitlementTier}
               creditsRemaining={creditsRemaining}
-              onClick={() => setIsPricingOpen(true)}
+              onClick={openPricingModal}
             />
           </div>
 
@@ -298,12 +243,39 @@ function TopBarContent() {
             <Settings className="w-4 h-4" />
           </button>
 
-          {/* Google Account Login Icon */}
-          <AccountMenu
-            onUserChange={setAuthUser}
-            tierLabel={entitlementTier === "free" ? "Starter" : entitlementTier === "pro" ? "Pro" : "Studio"}
-            onOpenPricing={() => setIsPricingOpen(true)}
-          />
+          {/* Google Account Dialog Trigger (opens centered dialog on main screen) */}
+          <button
+            id="account-topbar-button"
+            type="button"
+            onClick={() => {
+              if (authUser) {
+                openAccountModal();
+              } else {
+                openAuthModal();
+              }
+            }}
+            aria-label={authUser ? `Account (${authUser.email})` : "Sign in with Google"}
+            title={authUser ? authUser.email : "Sign in with Google"}
+            className={cn(
+              "w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer overflow-hidden shrink-0",
+              authUser
+                ? "ring-1 ring-primary/40 hover:ring-primary bg-primary/15 text-primary text-[12px] font-semibold"
+                : "text-text-muted hover:text-text hover:bg-hover"
+            )}
+          >
+            {authUser?.picture ? (
+              <img
+                src={authUser.picture}
+                alt={authUser.name || "Account"}
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : authUser ? (
+              <span>{userInitial}</span>
+            ) : (
+              <User className="w-4 h-4" />
+            )}
+          </button>
 
           <WindowControls />
         </div>
@@ -314,13 +286,6 @@ function TopBarContent() {
 
       {/* Desktop Modals */}
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-      <PricingModal
-        isOpen={isPricingOpen}
-        currentTier={entitlementTier}
-        loadingTier={loadingTier}
-        onClose={() => setIsPricingOpen(false)}
-        onSelectPlan={handleSelectPlan}
-      />
     </>
   );
 }

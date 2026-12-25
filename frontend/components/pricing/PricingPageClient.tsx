@@ -170,6 +170,22 @@ export function PricingPageClient({
     };
   }, [paddle, cycle, countryCode]);
 
+  // If redirected here with ?_ptxn=<id> from Paddle, auto-open the overlay checkout.
+  useEffect(() => {
+    if (!paddle || typeof window === "undefined") return;
+    const ptxn = new URLSearchParams(window.location.search).get("_ptxn");
+    if (!ptxn) return;
+    const successUrl = `${window.location.origin}/welcome`;
+    paddle.Checkout.open({
+      transactionId: ptxn,
+      settings: {
+        displayMode: "overlay",
+        variant: "one-page",
+        successUrl,
+      },
+    });
+  }, [paddle]);
+
   const handleSubscribe = (tier: Tier) => {
     const priceId = tier.priceId[cycle];
     if (!paddle) {

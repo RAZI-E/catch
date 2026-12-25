@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Film, Loader2, Upload } from "lucide-react";
 import { useAppStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { elapsedLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,7 @@ const INITIAL_UPLOAD_STEPS = [
 export function UrlField({ variant = "bar", className }: UrlFieldProps) {
   const router = useRouter();
   const { uploadLocalFiles } = useAppStore();
+  const { requireCreditsOrOpenPricing } = useAuth();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStartMs, setUploadStartMs] = useState<number | null>(null);
   const [, setTick] = useState(0);
@@ -48,6 +50,7 @@ export function UrlField({ variant = "bar", className }: UrlFieldProps) {
     if (!files || isUploading) return;
     const list = Array.from(files);
     if (list.length === 0) return;
+    if (!requireCreditsOrOpenPricing(1)) return;
 
     setErrorMsg(null);
     setUploadingLabel(

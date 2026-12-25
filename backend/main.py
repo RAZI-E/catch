@@ -955,7 +955,22 @@ def create_paddle_checkout(req: CheckoutRequest):
             status_code=502,
             detail="Paddle created the transaction but returned no checkout URL. Set your Default Payment Link in Paddle Sandbox -> Checkout -> Checkout settings.",
         )
+    # Guard against Paddle Default Payment Link accidentally pointing to the POST-only webhook URL
+    # (which causes HTTP 405 {"detail":"Method Not Allowed"} when opened in a browser).
+    if "/api/webhooks/paddle" in checkout_url and tx_id:
+        app_base = (os.getenv("PUBLIC_APP_URL") or "https://catch.lavaithan.com").rstrip("/")
+        checkout_url = f"{app_base}/pricing?_ptxn={tx_id}"
     return {"ok": True, "transaction_id": tx_id, "checkout_url": checkout_url, "price_id": price_id, "environment": paddle_env}
+
+
+@app.get("/api/webhooks/paddle")
+def paddle_webhook_get_redirect(_ptxn: Optional[str] = Query(default=None)):
+    """Fallback redirect if a browser opens a cached Paddle link pointing to the webhook endpoint."""
+    from fastapi.responses import RedirectResponse
+    app_base = (os.getenv("PUBLIC_APP_URL") or "https://catch.lavaithan.com").rstrip("/")
+    if _ptxn:
+        return RedirectResponse(url=f"{app_base}/pricing?_ptxn={_ptxn}", status_code=302)
+    return RedirectResponse(url=f"{app_base}/pricing", status_code=302)
 
 
 @app.post("/api/webhooks/paddle")

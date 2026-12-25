@@ -696,6 +696,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
                   ...prev,
                   [videoId]: { ...prev[videoId], status: "done", analysis: job.analysis },
                 }));
+                if (typeof window !== "undefined") {
+                  const durSec = Number(job.analysis.meta?.duration || 60);
+                  const mins = Math.max(1, Math.ceil(durSec / 60));
+                  window.dispatchEvent(
+                    new CustomEvent("catch:credits-used", { detail: { minutes: mins, videoId } })
+                  );
+                }
                 refreshRecentVideos();
                 toast.success(`Moments ready for ${job.analysis.meta?.title || "video"}!`);
                 if (job.background_scanning || (job.analysis.scan_status && !job.analysis.scan_status.complete)) {
