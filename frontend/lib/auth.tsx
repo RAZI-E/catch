@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { LogOut, Sparkles, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { PricingModal } from "@/components/billing/PricingModal";
+import { getPaddleInstance } from "@/lib/paddle/client";
 import { apiFetch, getApiUrl, safeJson } from "@/lib/api";
 import { PLANS, type PlanTier } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
@@ -300,11 +301,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         throw new Error(data?.detail || `Checkout failed (HTTP ${res.status})`);
       }
-      if (data?.checkout_url) {
-        window.location.href = data.checkout_url;
-      } else {
-        throw new Error("No checkout URL returned by Paddle.");
+
+      const txId = data?.transaction_id as string | undefined;
+      const checkoutUrl = data?.checkout_url as string | undefined;
+
+      // Always open Paddle Checkout overlay RIGHT HERE on the same page (no duplicate /pricing redirect!)
+      if (txId) {
+        const hasClientToken = Boolean(
+          process.env.NEXT_PUBLIC_PADDLE_ENV?.trim() &&
+            process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim()
+        );
+        if (!hasClientToken) {
+          throw new Error(
+            "Paddle Checkout token is missing. Add NEXT_PUBLIC_PADDLE_ENV and NEXT_PUBLIC_PADDLE_CLIENT_TOKEN in Vercel -> Settings -> Environment Variables and redeploy."
+          );
+        }
+        const paddle = await getPaddleInstance();
+        setIsPricingOpen(false);
+        paddle.Checkout.open({
+          transactionId: txId,
+          settings: {
+            displayMode: "overlay",
+            variant: "one-page",
+            successUrl:
+              typeof window !== "undefined"
+                ? `${window.location.origin}/welcome`
+                : "/welcome",
+          },
+        });
+        return;
       }
+
+      if (checkoutUrl && !checkoutUrl.includes("/pricing?_ptxn=")) {
+        window.location.href = checkoutUrl;
+        return;
+      }
+
+      throw new Error("No checkout transaction returned by Paddle.");
     } catch (err: any) {
       toast.error(err?.message || "Could not start Paddle Checkout");
     } finally {
