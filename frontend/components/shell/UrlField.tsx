@@ -253,6 +253,10 @@ export function UrlField({ variant = "bar", className, autoFocus = false, showNi
             ref={inputRef}
             id={inputId}
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
             value={url}
             disabled={!backendReady || isUploading}
             onChange={(e) => handleInputChange(e.target.value)}
@@ -268,7 +272,7 @@ export function UrlField({ variant = "bar", className, autoFocus = false, showNi
                 : "Paste a YouTube link or drop a file"
             }
             aria-describedby={inputError ? errorId : undefined}
-            className="flex-1 h-full bg-transparent border-0 px-0 text-[14.5px] text-text placeholder:text-text-3/90 focus:outline-none font-sans min-w-0"
+            className="flex-1 h-full bg-transparent border-0 px-0 text-[14.5px] text-text placeholder:text-text-3/90 focus:outline-none focus:ring-0 focus-visible:outline-none font-sans min-w-0"
           />
 
           {/* Clear Button (Cross Icon) */}
