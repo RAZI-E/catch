@@ -218,16 +218,14 @@ def _load_saved_groq_key() -> str:
 
 def resolve_groq_api_key(override: Optional[str] = None) -> str:
     """
-    Returns a Groq API key ONLY when running in explicit dev direct mode
-    (CATCH_DEV_DIRECT_GROQ=1 and not frozen/packaged). Production builds route
-    all Groq calls through cloud_proxy/.
+    Returns a server-side Groq API key when NOT running inside a frozen/packaged
+    desktop executable (IS_FROZEN is False on Render/cloud backends and local dev).
+    Packaged desktop builds always return "" and must route through cloud_proxy/.
     """
     if IS_FROZEN:
         return ""
-    if not DEV_DIRECT_GROQ_ENABLED:
-        return ""
-    saved = _load_saved_groq_key()
     env_key = os.getenv("GROQ_API_KEY", "").strip()
+    saved = _load_saved_groq_key() if DEV_DIRECT_GROQ_ENABLED else ""
     return (override or env_key or saved).strip()
 
 # Public cloud proxy configuration (zero secrets in desktop build)
