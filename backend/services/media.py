@@ -92,7 +92,7 @@ def convert_to_speech_mp3(source_file: Path | str, target_mp3: Path | str) -> Pa
     cmd = [
         ffmpeg,
         "-y",
-        "-threads", "0",
+        "-threads", "1",
         "-i", str(source_file),
         "-vn",
         "-c:a", "libmp3lame",

@@ -28,7 +28,8 @@ ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     CATCH_DATA_DIR=/home/user/.local/share/Catch \
-    CATCH_STUDIO_MAX_CONCURRENT=3 \
+    CATCH_STUDIO_MAX_CONCURRENT=1 \
+    MALLOC_ARENA_MAX=2 \
     PORT=7860
 
 EXPOSE 7860

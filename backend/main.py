@@ -5,6 +5,7 @@ transcription, staged AI viral moment detection, library management, preview str
 and clean 16:9 MP4 / audio exports.
 """
 
+import gc
 import hashlib
 import json
 import os
@@ -78,8 +79,8 @@ app.add_middleware(
 ALLOWED_MEDIA_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
 
-# Concurrent multi-video analysis pool (processes multiple videos at once)
-MAX_CONCURRENT_ANALYSES = int(os.getenv("CATCH_STUDIO_MAX_CONCURRENT", "3"))
+# Concurrent multi-video analysis pool (default 1 for low-RAM containers like Render 512MB)
+MAX_CONCURRENT_ANALYSES = int(os.getenv("CATCH_STUDIO_MAX_CONCURRENT", "1"))
 _analyze_pool = ThreadPoolExecutor(max_workers=max(1, MAX_CONCURRENT_ANALYSES))
 
 _bg_dl_in_flight: set[str] = set()
@@ -250,6 +251,7 @@ def _ensure_local_playback_mp4(video_id: str, source_media: Path) -> Path:
     ffmpeg = get_ffmpeg_command()
     cmd = [
         ffmpeg, "-y", "-i", str(source_media),
+        "-threads", "1",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         str(out_mp4),
@@ -302,6 +304,7 @@ def run_analysis_pipeline(
         job["status"] = "failed"
         job["error"] = "Invalid video URL or ID."
         save_job(job)
+        gc.collect()
         return
 
     job["video_id"] = video_id
@@ -347,6 +350,7 @@ def run_analysis_pipeline(
             segments = existing_cached.get("segments") or []
             job["meta"] = meta
             save_job(job)
+        gc.collect()
             touch_step(job, "download", "skipped")
             touch_step(job, "audio", "skipped")
             touch_step(job, "transcribe", "skipped")
@@ -394,6 +398,7 @@ def run_analysis_pipeline(
                 meta["duration"] = dur
             job["meta"] = meta
             save_job(job)
+        gc.collect()
             source_audio = source_media
             touch_step(job, "download", "done")
             update_job_status(job_id, status="running", current_step="audio", progress=0.25)
@@ -401,6 +406,7 @@ def run_analysis_pipeline(
             meta = fetch_metadata(url)
             job["meta"] = meta
             save_job(job)
+        gc.collect()
             try:
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 (CACHE_DIR / f"{video_id}.meta.json").write_text(
@@ -421,6 +427,7 @@ def run_analysis_pipeline(
                     job["done"] = True
                     update_job_status(job_id, status="succeeded", progress=1.0)
                     save_job(job)
+        gc.collect()
                     return
 
             source_audio = download_audio_stream(video_id, work_dir)
@@ -484,6 +491,7 @@ def run_analysis_pipeline(
             job["error"] = "Job was cancelled or video was removed."
             update_job_status(job_id, status="cancelled", error=job["error"])
             save_job(job)
+        gc.collect()
             return
 
         if initial_clips:
@@ -507,6 +515,7 @@ def run_analysis_pipeline(
         job["background_scanning"] = not is_complete
         update_job_status(job_id, status="succeeded", progress=1.0)
         save_job(job)
+        gc.collect()
 
         if not is_complete:
             def _bg_scan():
@@ -564,6 +573,7 @@ def run_analysis_pipeline(
             if step["status"] == "running":
                 touch_step(job, step["id"], "error")
         save_job(job)
+        gc.collect()
 
 
 def _queue_analysis(video_id: str, url: str, force: bool, api_key: str, audience_niche: Optional[str] = None) -> Dict[str, Any]:
@@ -589,6 +599,7 @@ def _queue_analysis(video_id: str, url: str, force: bool, api_key: str, audience
                 "error": None,
             }
             save_job(job)
+        gc.collect()
             return {"id": job_id, "video_id": video_id, "cached": True, "status": "succeeded"}
 
     job_record, is_new = get_or_create_job(video_id, params_hash)
@@ -1130,7 +1141,11 @@ async def upload_local_video(
 
     if upload_file is not None:
         with open(dest, "wb") as out:
-            shutil.copyfileobj(upload_file.file, out, length=4 * 1024 * 1024)
+            shutil.copyfileobj(upload_file.file, out, length=512 * 1024)
+        try:
+            upload_file.file.close()
+        except Exception:
+            pass
     else:
         # Support raw application/octet-stream uploads (from older/cached clients)
         with open(dest, "wb") as out:
@@ -1291,7 +1306,7 @@ def _build_export_file(req: DownloadRequest) -> Path:
         cmd = [ffmpeg, "-y", "-ss", f"{s:.3f}", "-i", str(src), "-t", f"{dur:.3f}"]
         if vf_scale:
             cmd += ["-vf", vf_scale]
-        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-threads", "1", "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]
         if req.loudnorm:
             cmd += ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11"]
         cmd += ["-movflags", "+faststart", str(out_path)]
