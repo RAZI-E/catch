@@ -855,16 +855,34 @@ def poll_analyze(job: Optional[str] = Query(default=None), video: Optional[str] 
 
 @app.post("/api/upload")
 async def upload_local_video(
-    file: UploadFile = File(...),
-    audience_niche: Optional[str] = Form(default=None),
-    groq_key: Optional[str] = Form(default=None),
+    request: Request,
+    filename: Optional[str] = Query(default=None),
+    audience_niche: Optional[str] = Query(default=None),
+    groq_key: Optional[str] = Query(default=None),
 ):
-    api_key = resolve_groq_api_key(groq_key)
+    content_type = (request.headers.get("content-type") or "").lower()
+    upload_file: Optional[UploadFile] = None
+    orig_name = filename or "upload.mp4"
+    niche = audience_niche
+    gkey = groq_key
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        raw_f = form.get("file")
+        if hasattr(raw_f, "filename") and hasattr(raw_f, "file"):
+            upload_file = raw_f  # type: ignore[assignment]
+            orig_name = raw_f.filename or orig_name  # type: ignore[attr-defined]
+        if form.get("audience_niche"):
+            niche = str(form.get("audience_niche"))
+        if form.get("groq_key"):
+            gkey = str(form.get("groq_key"))
+
+    api_key = resolve_groq_api_key(gkey)
     if not api_key:
         raise HTTPException(status_code=400, detail="GROQ_API_KEY is missing. Add it in Settings.")
 
-    orig_name = Path(file.filename or "upload.mp4").name
-    ext = Path(orig_name).suffix.lower()
+    orig_name = Path(orig_name).name
+    ext = Path(orig_name).suffix.lower() or ".mp4"
     if ext not in ALLOWED_MEDIA_EXTS:
         raise HTTPException(status_code=400, detail=f"Unsupported file extension: {ext}")
 
@@ -872,8 +890,18 @@ async def upload_local_video(
     work_dir = WORK_DIR / video_id
     work_dir.mkdir(parents=True, exist_ok=True)
     dest = work_dir / f"source{ext}"
-    with open(dest, "wb") as out:
-        shutil.copyfileobj(file.file, out, length=4 * 1024 * 1024)
+
+    if upload_file is not None:
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(upload_file.file, out, length=4 * 1024 * 1024)
+    else:
+        # Support raw application/octet-stream uploads (from older/cached clients)
+        with open(dest, "wb") as out:
+            async for chunk in request.stream():
+                if chunk:
+                    out.write(chunk)
+        if not dest.is_file() or dest.stat().st_size == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file was empty.")
 
     title = Path(orig_name).stem
     meta = {
@@ -890,7 +918,7 @@ async def upload_local_video(
         encoding="utf-8",
     )
 
-    queued = _queue_analysis(video_id, f"local://{video_id}", True, api_key, audience_niche)
+    queued = _queue_analysis(video_id, f"local://{video_id}", True, api_key, niche)
     queued["meta"] = meta
     return queued
 

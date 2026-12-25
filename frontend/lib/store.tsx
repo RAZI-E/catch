@@ -678,17 +678,25 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const uploadLocalFile = useCallback(
     async (file: File): Promise<string | null> => {
       try {
-        const nicheParam = audienceNiche.trim()
-          ? `&audience_niche=${encodeURIComponent(audienceNiche.trim())}`
-          : "";
-        const res = await apiFetch(`/api/upload?filename=${encodeURIComponent(file.name)}${nicheParam}`, {
+        const formData = new FormData();
+        formData.append("file", file);
+        if (audienceNiche.trim()) {
+          formData.append("audience_niche", audienceNiche.trim());
+        }
+        const res = await apiFetch(`/api/upload`, {
           method: "POST",
-          headers: { "Content-Type": "application/octet-stream" },
-          body: file,
+          body: formData,
         });
         const body = await safeJson(res);
         if (!res.ok) {
-          throw new Error(body?.detail || body?.error || "Failed to upload local file");
+          const rawErr = body?.detail ?? body?.error ?? "Failed to upload local file";
+          const errMsg =
+            typeof rawErr === "string"
+              ? rawErr
+              : Array.isArray(rawErr)
+              ? rawErr.map((x: any) => x?.msg || JSON.stringify(x)).join(", ")
+              : JSON.stringify(rawErr);
+          throw new Error(errMsg);
         }
         const jobId: string = body.id;
         const videoId: string = body.video_id;
