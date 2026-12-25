@@ -115,6 +115,8 @@ def save_job(job: Dict[str, Any]):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(job, indent=2), encoding="utf-8")
     tmp.replace(path)
+    if job.get("done"):
+        gc.collect()
 
 
 def get_job(job_id: str) -> Optional[Dict[str, Any]]:
@@ -304,7 +306,6 @@ def run_analysis_pipeline(
         job["status"] = "failed"
         job["error"] = "Invalid video URL or ID."
         save_job(job)
-        gc.collect()
         return
 
     job["video_id"] = video_id
@@ -350,7 +351,6 @@ def run_analysis_pipeline(
             segments = existing_cached.get("segments") or []
             job["meta"] = meta
             save_job(job)
-        gc.collect()
             touch_step(job, "download", "skipped")
             touch_step(job, "audio", "skipped")
             touch_step(job, "transcribe", "skipped")
@@ -398,7 +398,6 @@ def run_analysis_pipeline(
                 meta["duration"] = dur
             job["meta"] = meta
             save_job(job)
-        gc.collect()
             source_audio = source_media
             touch_step(job, "download", "done")
             update_job_status(job_id, status="running", current_step="audio", progress=0.25)
@@ -406,7 +405,6 @@ def run_analysis_pipeline(
             meta = fetch_metadata(url)
             job["meta"] = meta
             save_job(job)
-        gc.collect()
             try:
                 CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 (CACHE_DIR / f"{video_id}.meta.json").write_text(
@@ -427,7 +425,6 @@ def run_analysis_pipeline(
                     job["done"] = True
                     update_job_status(job_id, status="succeeded", progress=1.0)
                     save_job(job)
-        gc.collect()
                     return
 
             source_audio = download_audio_stream(video_id, work_dir)
@@ -491,7 +488,6 @@ def run_analysis_pipeline(
             job["error"] = "Job was cancelled or video was removed."
             update_job_status(job_id, status="cancelled", error=job["error"])
             save_job(job)
-        gc.collect()
             return
 
         if initial_clips:
@@ -515,7 +511,6 @@ def run_analysis_pipeline(
         job["background_scanning"] = not is_complete
         update_job_status(job_id, status="succeeded", progress=1.0)
         save_job(job)
-        gc.collect()
 
         if not is_complete:
             def _bg_scan():
@@ -573,7 +568,6 @@ def run_analysis_pipeline(
             if step["status"] == "running":
                 touch_step(job, step["id"], "error")
         save_job(job)
-        gc.collect()
 
 
 def _queue_analysis(video_id: str, url: str, force: bool, api_key: str, audience_niche: Optional[str] = None) -> Dict[str, Any]:
@@ -599,7 +593,6 @@ def _queue_analysis(video_id: str, url: str, force: bool, api_key: str, audience
                 "error": None,
             }
             save_job(job)
-        gc.collect()
             return {"id": job_id, "video_id": video_id, "cached": True, "status": "succeeded"}
 
     job_record, is_new = get_or_create_job(video_id, params_hash)
