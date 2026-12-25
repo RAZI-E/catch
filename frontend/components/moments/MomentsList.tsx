@@ -425,6 +425,8 @@ export function MomentsList({
                   scoreBreakdown={clip.score_breakdown}
                   heat={heat}
                   videoDurationSec={videoDuration}
+                  videoId={videoId}
+                  thumbSec={thumbTime}
                   thumbnailUrl={thumbUrl}
                   liked={clipRatings[clip.id] === 1 ? true : clipRatings[clip.id] === -1 ? false : undefined}
                   saved={savedClipIds.has(clip.id)}

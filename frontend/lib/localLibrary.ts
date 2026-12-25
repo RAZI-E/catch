@@ -1,6 +1,7 @@
 "use client";
 
 import type { Analysis, RecentItem } from "@/lib/types";
+import { clearCachedThumbsForVideo } from "@/lib/thumbnails";
 
 const RECENT_KEY = "catch_studio_recent_videos";
 const ANALYSIS_PREFIX = "catch_studio_analysis_";
@@ -170,6 +171,7 @@ export async function deleteLocalVideo(videoId: string): Promise<void> {
   try {
     localStorage.removeItem(`${ANALYSIS_PREFIX}${videoId}`);
     localStorage.removeItem(`${LOAD_TIMING_PREFIX}${videoId}`);
+    clearCachedThumbsForVideo(videoId);
     const next = listLocalRecent().filter((x) => x.id !== videoId);
     writeLocalRecent(next);
   } catch {}

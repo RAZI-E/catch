@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   ThumbsUp,
   ThumbsDown,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { formatTimestamp } from "@/lib/time";
 import { getHeatColor } from "@/lib/heat";
+import { captureLocalVideoThumb, getCachedThumb } from "@/lib/thumbnails";
 import { cn } from "@/lib/utils";
 
 const PILLAR_LABELS: Record<string, string> = {
@@ -59,6 +60,8 @@ export interface MomentCardProps {
   };
   heat: number;
   videoDurationSec: number;
+  videoId?: string;
+  thumbSec?: number;
   thumbnailUrl?: string;
   liked?: boolean;
   saved?: boolean;
@@ -93,6 +96,8 @@ export const MomentCard = memo(function MomentCard({
   scoreBreakdown,
   heat,
   videoDurationSec,
+  videoId,
+  thumbSec,
   thumbnailUrl,
   liked,
   saved,
@@ -107,9 +112,38 @@ export const MomentCard = memo(function MomentCard({
   onExport16x9,
   onPlay,
 }: MomentCardProps) {
+  const targetThumbSec = Math.round(thumbSec ?? startSec + 2);
+  const [localThumb, setLocalThumb] = useState<string | null>(() =>
+    videoId ? getCachedThumb(videoId, targetThumbSec) : null
+  );
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [showScorePopover, setShowScorePopover] = useState(false);
+
+  useEffect(() => {
+    if (!videoId) return;
+    let active = true;
+    const cached = getCachedThumb(videoId, targetThumbSec);
+    if (cached) {
+      setLocalThumb(cached);
+      setImageLoaded(true);
+      return;
+    }
+    if (videoId.startsWith("local_") || imageError || !thumbnailUrl) {
+      void captureLocalVideoThumb(videoId, targetThumbSec).then((dataUrl) => {
+        if (active && dataUrl) {
+          setLocalThumb(dataUrl);
+          setImageLoaded(true);
+          setImageError(false);
+        }
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [videoId, targetThumbSec, imageError, thumbnailUrl]);
+
+  const effectiveThumbSrc = localThumb || (!imageError ? thumbnailUrl : undefined);
 
   const heatColor = getHeatColor(heat);
   const safeVideoDuration = videoDurationSec > 0 ? videoDurationSec : 1;
@@ -167,13 +201,15 @@ export const MomentCard = memo(function MomentCard({
             <span>{categoryInitial}</span>
           </div>
 
-          {thumbnailUrl && !imageError ? (
+          {effectiveThumbSrc ? (
             <img
-              src={thumbnailUrl}
+              src={effectiveThumbSrc}
               alt={title}
               loading="lazy"
               onLoad={() => setImageLoaded(true)}
-              onError={() => setImageError(true)}
+              onError={() => {
+                if (!localThumb) setImageError(true);
+              }}
               className={cn(
                 "absolute inset-0 w-full h-full object-cover transition-opacity duration-150 group-hover:scale-[1.03]",
                 imageLoaded ? "opacity-100" : "opacity-0"

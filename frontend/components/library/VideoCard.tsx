@@ -3,11 +3,12 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Play, MoreVertical, Trash2, RotateCw, ExternalLink, AlertTriangle, X } from "lucide-react";
+import { Play, Film, MoreVertical, Trash2, RotateCw, ExternalLink, AlertTriangle, X } from "lucide-react";
 import { RecentItem } from "@/lib/types";
 import { formatTimestamp, formatRelativeTime } from "@/lib/time";
 import { useAppStore } from "@/lib/store";
 import { getApiUrl } from "@/lib/api";
+import { captureLocalVideoThumb, getCachedThumb } from "@/lib/thumbnails";
 import { toast } from "sonner";
 
 interface VideoCardProps {
@@ -22,7 +23,36 @@ export function VideoCard({ item }: VideoCardProps) {
   const [keepLearned, setKeepLearned] = useState(true);
   const [isOptimisticallyRemoved, setIsOptimisticallyRemoved] = useState(false);
   const [thumbError, setThumbError] = useState(false);
+  const [localThumb, setLocalThumb] = useState<string | null>(() => getCachedThumb(item.id, 2));
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedThumb(item.id, 2);
+    if (cached) {
+      setLocalThumb(cached);
+      return;
+    }
+    if (item.id.startsWith("local_") || thumbError) {
+      void captureLocalVideoThumb(item.id, 2).then((dataUrl) => {
+        if (active && dataUrl) setLocalThumb(dataUrl);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [item.id, thumbError]);
+
+  const resolvedThumbSrc =
+    localThumb ||
+    (!thumbError
+      ? item.thumbnail?.startsWith("/api/")
+        ? getApiUrl(item.thumbnail)
+        : item.thumbnail ||
+          (item.id.startsWith("local_")
+            ? getApiUrl(`/api/thumb?video=${encodeURIComponent(item.id)}&t=2`)
+            : `https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`)
+      : null);
 
   // Close menu on click outside
   useEffect(() => {
@@ -80,18 +110,20 @@ export function VideoCard({ item }: VideoCardProps) {
       >
       {/* Thumbnail Aspect Video with Play Overlay */}
       <div className="relative aspect-video bg-[#0e1015] overflow-hidden rounded-t-xl">
-        {!thumbError && (
+        {resolvedThumbSrc ? (
           <img
-            src={
-              item.thumbnail?.startsWith("/api/")
-                ? getApiUrl(item.thumbnail)
-                : item.thumbnail || `https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`
-            }
+            src={resolvedThumbSrc}
             alt={item.title}
-            onError={() => setThumbError(true)}
+            onError={() => {
+              if (!localThumb) setThumbError(true);
+            }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
           />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/20 via-[#151822] to-[#0e1015] text-white/40">
+            <Film className="w-8 h-8" strokeWidth={1.5} />
+          </div>
         )}
 
         {/* Subtle bottom gradient scrim (transparent to 35% black, 40px tall) */}

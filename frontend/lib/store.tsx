@@ -13,6 +13,7 @@ import {
   saveLocalVideoBlob,
   type LoadTiming,
 } from "@/lib/localLibrary";
+import { captureLocalVideoThumb } from "@/lib/thumbnails";
 import { toast } from "sonner";
 import { DiagnosticsModal } from "@/components/desktop/DiagnosticsModal";
 
@@ -742,6 +743,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         const videoId: string = body.video_id;
         // Persist the actual uploaded video file strictly in the user's browser (IndexedDB)
         void saveLocalVideoBlob(videoId, file);
+        // Grab a real frame right away so the Library card always has a thumbnail
+        void captureLocalVideoThumb(videoId, 2, file);
         trackLocalJob(jobId, videoId, { started_at: uploadStartedAt, ended_at: uploadEndedAt });
         return videoId;
       } catch (err: any) {
