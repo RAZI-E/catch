@@ -801,7 +801,14 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
           </div>
           <h2 className="text-18 font-semibold text-text">We couldn't load this video</h2>
           <p className="text-13 text-text-muted leading-relaxed">
-            {errorMsg || "The video could not be processed. Please verify the URL and try again."}
+            {(() => {
+              const raw = String(activeJob?.error || errorMsg || "");
+              const isYtBlock = /403|bot|sign in|confirm you|drm|forbidden|blocked|http_403/i.test(raw);
+              if (isYtBlock) {
+                return "YouTube is blocking us from getting this video. Try downloading it and uploading the file instead.";
+              }
+              return raw || "The video could not be processed. Please verify the URL or try uploading the video file directly.";
+            })()}
           </p>
           <div className="flex items-center gap-3 pt-2">
             <Link href="/" className="h-8 px-4 rounded-md border border-line bg-panel hover:bg-raised text-text text-12 font-medium flex items-center transition-colors cursor-pointer">

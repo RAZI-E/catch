@@ -35,9 +35,9 @@ const STEPS = [
   {
     num: "01",
     icon: Upload,
-    title: "Upload your downloaded video",
+    title: "Paste a link or upload a video",
     description:
-      "Download any video first and drop MP4, MOV, MKV, WebM, MP3, or WAV files directly — fast, reliable, and zero YouTube blocks.",
+      "Paste a YouTube link, or if YouTube blocks the download, simply download the video and drop MP4, MOV, MKV, WebM, MP3, or WAV files here.",
   },
   {
     num: "02",
