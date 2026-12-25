@@ -191,7 +191,7 @@ export function MomentsList({
   ];
 
   return (
-    <aside className="w-[340px] h-full flex flex-col bg-sidebar border-r border-line text-left select-none shrink-0 overflow-hidden font-sans">
+    <aside className="w-full lg:w-[340px] h-full flex flex-col bg-sidebar lg:border-r border-line text-left select-none shrink-0 overflow-hidden font-sans">
       {/* 1. HEADER ROW (36px): "Moments" 13px/600 with count in tertiary; Sort (ArrowUpDown) & Regenerate ghost icons */}
       <div className="h-9 px-3.5 flex items-center justify-between shrink-0 border-b border-line relative">
         <div className="flex items-center gap-1.5">

@@ -86,7 +86,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
   const [exportQuality, setExportQuality] = useState<"source" | "1080p" | "2k" | "4k">("1080p");
 
   // Tabs (Transcript / Manual Clip)
-  const [activeTab, setActiveTab] = useState<"transcript" | "manual">("transcript");
+  const [activeTab, setActiveTab] = useState<"clips" | "transcript" | "manual">("clips");
   const [manualStartInput, setManualStartInput] = useState("0:30");
   const [manualEndInput, setManualEndInput] = useState("1:15");
   const [manualRange, setManualRange] = useState<{ start: number; end: number } | null>(null);
@@ -860,37 +860,39 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
   }
 
   return (
-    <div className="flex-1 flex overflow-hidden relative">
-      {/* LEFT RAIL: MOMENTS DISCOVERY LIST (~340px) */}
-      <MomentsPanel
-        videoId={analysis.meta.id}
-        clips={clips}
-        selectedId={selectedClipId}
-        savedClipIds={savedClipIds}
-        clipRatings={clipRatings}
-        videoDuration={duration}
-        hoveredClipId={hoveredClipId}
-        isLoading={false}
-        onSelect={handleSelectClip}
-        onHoverClip={setHoveredClipId}
-        onRate={handleRateClip}
-        onToggleSave={handleToggleSaveClip}
-        onExport16x9={(clip) => void handleExport16x9(clip)}
-        onBatchExport={(batchClips) => void handleBatchExport16x9(batchClips)}
-        onRegenerate={() => loadVideo(true)}
-        onPlayClip={(clip) => {
-          selectClipAndSyncUrl(clip.id);
-          setIsClipMode(true);
-          const edl = resolveClipEdl(clip);
-          playerRef.current?.seek(edl && edl.length > 0 ? edl[0].start : clip.start);
-          playerRef.current?.play();
-        }}
-      />
+    <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative min-h-0">
+      {/* LEFT RAIL (Desktop lg+): MOMENTS DISCOVERY LIST (~340px) */}
+      <div className="hidden lg:flex h-full shrink-0">
+        <MomentsPanel
+          videoId={analysis.meta.id}
+          clips={clips}
+          selectedId={selectedClipId}
+          savedClipIds={savedClipIds}
+          clipRatings={clipRatings}
+          videoDuration={duration}
+          hoveredClipId={hoveredClipId}
+          isLoading={false}
+          onSelect={handleSelectClip}
+          onHoverClip={setHoveredClipId}
+          onRate={handleRateClip}
+          onToggleSave={handleToggleSaveClip}
+          onExport16x9={(clip) => void handleExport16x9(clip)}
+          onBatchExport={(batchClips) => void handleBatchExport16x9(batchClips)}
+          onRegenerate={() => loadVideo(true)}
+          onPlayClip={(clip) => {
+            selectClipAndSyncUrl(clip.id);
+            setIsClipMode(true);
+            const edl = resolveClipEdl(clip);
+            playerRef.current?.seek(edl && edl.length > 0 ? edl[0].start : clip.start);
+            playerRef.current?.play();
+          }}
+        />
+      </div>
 
-      {/* MAIN WORKSPACE: CLEAN 16:9 NATIVE PLAYER + TIMELINE + TRANSCRIPT */}
-      <main className="flex-1 flex flex-col bg-canvas overflow-hidden">
-        {/* TOP: Full-width clean 16:9 native Player (zero crop overlay / zero vertical card sidebar) */}
-        <div className="flex-1 min-h-[280px] w-full border-b border-line bg-canvas relative flex items-center justify-center overflow-hidden">
+      {/* MAIN WORKSPACE: CLEAN 16:9 NATIVE PLAYER + TIMELINE + CLIPS / TRANSCRIPT */}
+      <main className="flex-1 flex flex-col bg-canvas overflow-hidden min-w-0 min-h-0">
+        {/* TOP: Full-width clean 16:9 native Player */}
+        <div className="flex-none aspect-video max-h-[38vh] lg:aspect-auto lg:max-h-none lg:flex-1 lg:min-h-[280px] w-full border-b border-line bg-black lg:bg-canvas relative flex items-center justify-center overflow-hidden">
           <Player
             videoId={analysis.meta?.id || videoId}
             title={analysis.meta.title}
@@ -1008,16 +1010,30 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
           }}
         />
 
-        {/* BOTTOM TABS: Spacious Transcript + Manual Clip (zero overlapping drawers) */}
-        <div className="flex-1 flex flex-col bg-panel overflow-hidden">
-          <div className="h-9 border-b border-line px-3 flex items-center justify-between bg-panel shrink-0">
-            <div className="h-6 bg-recessed rounded-md p-0.5 inline-flex items-center text-12 font-medium">
+        {/* BOTTOM TABS: Mobile shows Clips / Transcript / Manual; Desktop shows Transcript / Manual */}
+        <div className="flex-1 flex flex-col bg-panel overflow-hidden min-h-0">
+          <div className="h-10 lg:h-9 border-b border-line px-3 flex items-center justify-between bg-panel shrink-0">
+            <div className="h-7 lg:h-6 bg-recessed rounded-md p-0.5 inline-flex items-center text-12 font-medium w-full lg:w-auto">
+              <button
+                type="button"
+                onClick={() => setActiveTab("clips")}
+                className={cn(
+                  "lg:hidden flex-1 h-full px-3 rounded text-12 transition-all cursor-pointer whitespace-nowrap",
+                  activeTab === "clips" ? "bg-card text-text font-semibold shadow-card" : "text-text-3 hover:text-text-2"
+                )}
+              >
+                Clips ({clips.length})
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("transcript")}
                 className={cn(
-                  "h-full px-2.5 rounded text-12 transition-all cursor-pointer",
-                  activeTab === "transcript" ? "bg-card text-text font-medium shadow-card" : "text-text-3 hover:text-text-2"
+                  "flex-1 lg:flex-none h-full px-3 lg:px-2.5 rounded text-12 transition-all cursor-pointer whitespace-nowrap",
+                  activeTab === "transcript"
+                    ? "bg-card text-text font-semibold shadow-card"
+                    : activeTab === "clips"
+                    ? "text-text-3 hover:text-text-2 lg:bg-card lg:text-text lg:font-medium lg:shadow-card"
+                    : "text-text-3 hover:text-text-2"
                 )}
               >
                 Transcript
@@ -1026,32 +1042,68 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
                 type="button"
                 onClick={() => setActiveTab("manual")}
                 className={cn(
-                  "h-full px-2.5 rounded text-12 transition-all cursor-pointer",
-                  activeTab === "manual" ? "bg-card text-text font-medium shadow-card" : "text-text-3 hover:text-text-2"
+                  "flex-1 lg:flex-none h-full px-3 lg:px-2.5 rounded text-12 transition-all cursor-pointer whitespace-nowrap",
+                  activeTab === "manual" ? "bg-card text-text font-semibold shadow-card" : "text-text-3 hover:text-text-2"
                 )}
               >
-                Manual clip
+                Manual
               </button>
             </div>
           </div>
 
-          <div className="flex-1 overflow-hidden">
-            {activeTab === "transcript" && (
-              <TranscriptPanel
-                segments={analysis.segments}
-                playhead={playhead}
-                selectedRange={selectedClip ? { start: selectedClip.start, end: selectedClip.end } : manualRange}
-                hours={hours}
-                onSeek={(t) => {
-                  setPlayhead(t);
-                  playerRef.current?.seek(t);
-                }}
-                onUpdateRange={(s, e) => {
-                  if (selectedClip) handleUpdateClipRange(selectedClip.id, s, e);
-                  else setManualRange({ start: s, end: e });
-                }}
-                searchInputRef={transcriptSearchInputRef}
-              />
+          <div className="flex-1 overflow-hidden min-h-0">
+            {activeTab === "clips" && (
+              <div className="lg:hidden h-full w-full overflow-hidden">
+                <MomentsPanel
+                  videoId={analysis.meta.id}
+                  clips={clips}
+                  selectedId={selectedClipId}
+                  savedClipIds={savedClipIds}
+                  clipRatings={clipRatings}
+                  videoDuration={duration}
+                  hoveredClipId={hoveredClipId}
+                  isLoading={false}
+                  onSelect={(clip, idx) => {
+                    handleSelectClip(clip, idx);
+                    setIsClipMode(true);
+                    const edl = resolveClipEdl(clip);
+                    playerRef.current?.seek(edl && edl.length > 0 ? edl[0].start : clip.start);
+                  }}
+                  onHoverClip={setHoveredClipId}
+                  onRate={handleRateClip}
+                  onToggleSave={handleToggleSaveClip}
+                  onExport16x9={(clip) => void handleExport16x9(clip)}
+                  onBatchExport={(batchClips) => void handleBatchExport16x9(batchClips)}
+                  onRegenerate={() => loadVideo(true)}
+                  onPlayClip={(clip) => {
+                    selectClipAndSyncUrl(clip.id);
+                    setIsClipMode(true);
+                    const edl = resolveClipEdl(clip);
+                    playerRef.current?.seek(edl && edl.length > 0 ? edl[0].start : clip.start);
+                    playerRef.current?.play();
+                  }}
+                />
+              </div>
+            )}
+
+            {(activeTab === "transcript" || activeTab === "clips") && (
+              <div className={cn("h-full w-full", activeTab === "clips" && "hidden lg:block")}>
+                <TranscriptPanel
+                  segments={analysis.segments}
+                  playhead={playhead}
+                  selectedRange={selectedClip ? { start: selectedClip.start, end: selectedClip.end } : manualRange}
+                  hours={hours}
+                  onSeek={(t) => {
+                    setPlayhead(t);
+                    playerRef.current?.seek(t);
+                  }}
+                  onUpdateRange={(s, e) => {
+                    if (selectedClip) handleUpdateClipRange(selectedClip.id, s, e);
+                    else setManualRange({ start: s, end: e });
+                  }}
+                  searchInputRef={transcriptSearchInputRef}
+                />
+              </div>
             )}
 
             {activeTab === "manual" && (

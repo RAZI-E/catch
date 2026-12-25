@@ -213,8 +213,8 @@ function TopBarContent() {
           className="flex items-center gap-1.5 shrink-0"
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
-          {/* Compact TopBar Credit Pill */}
-          <div className="hidden sm:flex">
+          {/* Compact TopBar Credit Pill (visible on mobile & desktop) */}
+          <div className="flex">
             <CreditPill
               tier={entitlementTier}
               creditsRemaining={creditsRemaining}

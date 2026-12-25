@@ -107,19 +107,19 @@ export function ClipBar({
   };
 
   return (
-    <div className="h-[46px] px-4 bg-panel border-b border-line flex items-center justify-between shrink-0 select-none">
+    <div className="min-h-[48px] px-2.5 sm:px-4 py-1.5 sm:py-0 bg-panel border-b border-line flex items-center justify-between gap-2 shrink-0 select-none">
       {/* Left: Play + Outlined Start · Subtle Total Length · Outlined End */}
-      <div className="flex items-center gap-3 text-12 tabular-nums">
+      <div className="flex items-center gap-2 sm:gap-3 text-12 tabular-nums min-w-0">
         <button
           type="button"
           onClick={onPlayClip}
           title="Play clip from start"
-          className="w-7 h-7 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-xs"
+          className="w-8 h-8 sm:w-7 sm:h-7 rounded-full bg-primary hover:bg-primary-hover text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-xs"
         >
           <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Start (outlined) */}
           {isEditingIn ? (
             <input
@@ -175,25 +175,26 @@ export function ClipBar({
       </div>
 
       {/* Right: Loop + Export Quality Popover */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onToggleLoop}
           aria-pressed={loop}
+          aria-label={loop ? "Loop on" : "Loop off"}
           title={
             loop
               ? "Loop ON: clip repeats continuously (click to let playback continue past clip end)"
               : "Loop OFF: playback continues past clip end (click to loop this clip)"
           }
           className={cn(
-            "h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[11.5px] font-medium border transition-colors cursor-pointer",
+            "h-8 sm:h-7 px-2 sm:px-2.5 rounded-md flex items-center gap-1.5 text-[11.5px] font-medium border transition-colors cursor-pointer",
             loop
               ? "text-primary bg-primary/12 border-primary/35"
               : "text-text-tertiary border-hairline hover:text-text hover:bg-hover"
           )}
         >
           <InfinityArrowIcon className="w-[16px] h-[16px]" />
-          <span>{loop ? "Loop on" : "Loop off"}</span>
+          <span className="hidden sm:inline">{loop ? "Loop on" : "Loop off"}</span>
         </button>
 
         <div className="relative" ref={menuRef}>
@@ -201,7 +202,7 @@ export function ClipBar({
             type="button"
             disabled={isExporting}
             onClick={() => setIsExportMenuOpen((v) => !v)}
-            className="h-7 px-3 rounded-md bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed text-white text-12 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+            className="h-8 sm:h-7 px-3 rounded-md bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed text-white text-12 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             {isExporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
