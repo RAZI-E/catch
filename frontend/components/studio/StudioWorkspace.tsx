@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { Analysis, Clip, EditSegment } from "@/lib/types";
 import { apiFetch, safeJson, sendFeedbackEvent } from "@/lib/api";
+import { getLocalAnalysis, saveLocalAnalysis } from "@/lib/localLibrary";
 import { formatTimestamp, parseTimestamp, elapsedLabel } from "@/lib/time";
 import { useTelemetry } from "@/hooks/use-telemetry";
 import { generateQueryId } from "@/lib/telemetry";
@@ -190,6 +191,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
             const data: any = await safeJson(res);
             const payload = data?.analysis?.clips ? data.analysis : data;
             if (payload && payload.cached !== false && payload.clips && payload.clips.length > 0) {
+              saveLocalAnalysis(videoId, payload);
               setAnalysis(payload);
               setIsLoading(false);
               if (payload.scan_status && !payload.scan_status.complete) {
@@ -199,6 +201,14 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
             }
           }
         } catch {}
+
+        // Fallback to user's browser-local saved clips (zero server storage needed!)
+        const localSaved = getLocalAnalysis(videoId);
+        if (localSaved && localSaved.clips && localSaved.clips.length > 0) {
+          setAnalysis(localSaved);
+          setIsLoading(false);
+          return;
+        }
       }
 
       if (isStartingJobRef.current) return;
@@ -250,6 +260,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
   const activeJobAnalysis = activeJobs[videoId]?.analysis;
   useEffect(() => {
     if (!activeJobAnalysis) return;
+    saveLocalAnalysis(videoId, activeJobAnalysis);
     setIsLoading(false);
     setErrorMsg(null);
     setAnalysis((prev) => {

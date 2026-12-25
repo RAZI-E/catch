@@ -4,6 +4,12 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { Analysis, Step, RecentItem, JobView } from "@/lib/types";
 import type { ExportItem } from "@/components/export-drawer";
 import { apiFetch, safeJson } from "@/lib/api";
+import {
+  deleteLocalVideo,
+  listLocalRecent,
+  saveLocalAnalysis,
+  saveLocalVideoBlob,
+} from "@/lib/localLibrary";
 import { toast } from "sonner";
 import { DiagnosticsModal } from "@/components/desktop/DiagnosticsModal";
 
@@ -272,22 +278,20 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Fetch recent videos
+  // Fetch recent videos (merged with user's browser-local saved library)
   const refreshRecentVideos = useCallback(async () => {
+    const localItems = listLocalRecent();
     try {
       setIsLoadingRecent(true);
       const res = await apiFetch("/api/recent");
-      if (!res.ok) {
-        console.warn(`[Library] /api/recent returned status ${res.status}`);
-        // If the library cannot be retrieved or server returns an error,
-        // treat as empty library so user seamlessly gets the welcome search screen
-        setRecentVideos((prev) => (prev.length > 0 ? prev : []));
-        setLibraryStatus("ready");
-        setLibraryError(null);
-        return;
-      }
-      const data = await safeJson(res);
-      const items: RecentItem[] = data?.recent || data?.items || [];
+      const serverData = res.ok ? await safeJson(res) : null;
+      const serverItems: RecentItem[] = serverData?.recent || serverData?.items || [];
+      const mergedMap = new Map<string, RecentItem>();
+      for (const item of localItems) mergedMap.set(item.id, item);
+      for (const item of serverItems) mergedMap.set(item.id, item);
+      const items = Array.from(mergedMap.values()).sort(
+        (a, b) => Number((b as any).cached_at || 0) - Number((a as any).cached_at || 0)
+      );
       setRecentVideos(items);
       setLibraryStatus("ready");
       setLibraryError(null);
@@ -297,9 +301,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         /* ignore */
       }
     } catch (err: any) {
-      console.warn("Failed to fetch recent videos", err);
-      // Never block the user with a 500 error screen; treat as empty library
-      setRecentVideos((prev) => (prev.length > 0 ? prev : []));
+      console.warn("Failed to fetch recent videos; showing local library", err);
+      setRecentVideos(localItems);
       setLibraryStatus("ready");
       setLibraryError(null);
     } finally {
@@ -312,38 +315,39 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     refreshRecentVideos();
   }, [refreshRecentVideos]);
 
-  // Delete recent video
+  // Delete recent video (wipes from BOTH localStorage/IndexedDB AND server)
   const deleteRecentVideo = useCallback(
     async (videoId: string, keepLearned: boolean = true): Promise<boolean> => {
       try {
-        let res = await apiFetch(`/api/recent/${videoId}?keep_learned=${keepLearned}`, { method: "DELETE" });
-        if (!res.ok) {
-          // Fallback to POST /api/recent/delete if DELETE path fails
-          res = await apiFetch(`/api/recent/delete`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: videoId, keep_learned: keepLearned }),
-          });
-        }
-        if (res.ok) {
-          setRecentVideos((prev) => {
-            const next = prev.filter((v) => v.id !== videoId);
-            try {
-              localStorage.setItem("catch_has_videos", String(next.length > 0));
-            } catch {
-              /* ignore */
-            }
-            return next;
-          });
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("catch:video-deleted", { detail: { videoId } }));
+        await deleteLocalVideo(videoId);
+        let serverOk = true;
+        try {
+          let res = await apiFetch(`/api/recent/${videoId}?keep_learned=${keepLearned}`, { method: "DELETE" });
+          if (!res.ok) {
+            res = await apiFetch(`/api/recent/delete`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ video_id: videoId, id: videoId, keep_learned: keepLearned }),
+            });
           }
-          toast.success("Video and data permanently removed");
-          return true;
-        } else {
-          toast.error("Failed to remove video");
-          return false;
+          serverOk = res.ok;
+        } catch {
+          serverOk = false;
         }
+        setRecentVideos((prev) => {
+          const next = prev.filter((v) => v.id !== videoId);
+          try {
+            localStorage.setItem("catch_has_videos", String(next.length > 0));
+          } catch {
+            /* ignore */
+          }
+          return next;
+        });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("catch:video-deleted", { detail: { videoId } }));
+        }
+        toast.success(serverOk ? "Video removed from your device and library" : "Video removed from your device");
+        return true;
       } catch {
         toast.error("Failed to remove video");
         return false;
@@ -700,6 +704,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         }
         const jobId: string = body.id;
         const videoId: string = body.video_id;
+        // Persist the actual uploaded video file strictly in the user's browser (IndexedDB)
+        void saveLocalVideoBlob(videoId, file);
         trackLocalJob(jobId, videoId);
         return videoId;
       } catch (err: any) {
@@ -744,6 +750,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateJobAnalysis = useCallback((videoId: string, analysis: Analysis) => {
+    saveLocalAnalysis(videoId, analysis);
     setActiveJobs((prev) => {
       if (!prev[videoId]) return prev;
       return {
