@@ -1,0 +1,11 @@
+{
+  "name": "catch-studio",
+  "version": "1.0.0",
+  "description": "Catch Studio — Standalone AI Viral Clip Finder with Multi-Video Batch Processing",
+  "private": true,
+  "scripts": {
+    "dev": "python -m uvicorn backend.main:app --host 127.0.0.1 --port 8002 --reload",
+    "build:ui": "cd frontend && npm run build:desktop",
+    "start": "python -m uvicorn backend.main:app --host 127.0.0.1 --port 8002"
+  }
+}

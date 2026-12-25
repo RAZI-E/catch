@@ -1,0 +1,35 @@
+# Secrets (never commit!)
+.env
+.env.local
+.env.*.local
+frontend/.env.local
+frontend/.env.*.local
+
+# Local runtime data, cache, exports & databases
+data/
+logs/
+screenshots/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Large platform binaries (install locally)
+binaries/
+bin/
+
+# Node / Next.js / Python build outputs
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

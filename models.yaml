@@ -1,0 +1,51 @@
+pipeline:
+  miner:
+    model: "openai/gpt-oss-20b"
+    fallback_model: "openai/gpt-oss-120b"
+    temperature: 0.2
+    max_tokens: 4500
+  judge:
+    model: "openai/gpt-oss-120b"
+    fallback_model: "openai/gpt-oss-20b"
+    temperature: 0.1
+    max_tokens: 5000
+  writer:
+    model: "openai/gpt-oss-120b"
+    fallback_model: "openai/gpt-oss-20b"
+    temperature: 0.2
+    max_tokens: 4500
+  transcription:
+    model: "whisper-large-v3-turbo"
+    temperature: 0.0
+
+engine:
+  audio_features: true
+  min_duration_sec: 20.0
+  target_sweet_spot_sec: 32.0
+  max_duration_sec: 42.0
+  dense_list_max_duration_sec: 55.0
+  context_expanded_max_duration_sec: 65.0
+  context_expanded_hard_max_duration_sec: 80.0
+  hard_min_duration_sec: 18.0
+  hard_max_duration_sec: 60.0
+  pre_roll_ms: 150
+  post_roll_ms: 200
+  context_pad_before_sec: 5.0
+  context_pad_after_sec: 5.0
+  max_category_pct: 0.40
+  mmr_lambda: 0.70
+  iou_threshold: 0.30
+  viral_pillars:
+    - steps
+    - tools
+    - content_ideas
+    - tips_tricks
+    - money_business
+    - techniques
+  weights:
+    hook_strength: 0.25
+    pillar_compounding: 0.20
+    shortform_tightness: 0.20
+    standalone_clarity: 0.15
+    audience_alignment: 0.10
+    emotional_delivery: 0.10
