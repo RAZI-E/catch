@@ -224,7 +224,12 @@ def resolve_groq_api_key(override: Optional[str] = None) -> str:
     """
     if IS_FROZEN:
         return ""
-    env_key = os.getenv("GROQ_API_KEY", "").strip()
+    env_key = (
+        os.getenv("GROQ_API_KEY")
+        or os.getenv("GROQ_KEY")
+        or os.getenv("groq_api_key")
+        or ""
+    ).strip()
     saved = _load_saved_groq_key() if DEV_DIRECT_GROQ_ENABLED else ""
     return (override or env_key or saved).strip()
 

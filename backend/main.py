@@ -640,14 +640,17 @@ def health():
     ffprobe_ok = bool(shutil.which("ffprobe"))
     ytdlp_ok = bool(shutil.which("yt-dlp"))
     has_key = bool(resolve_groq_api_key(None))
+    groq_var_names = sorted(k for k in os.environ.keys() if "GROQ" in k.upper() or "GROK" in k.upper())
     return {
         "status": "ready" if ffmpeg_ok else "degraded",
         "ready": True,
         "product": "catch-studio",
+        "build": "v2_groq_diag",
         "max_concurrent_jobs": MAX_CONCURRENT_ANALYSES,
         "database": True,
         "binaries": {"ffmpeg": ffmpeg_ok, "ffprobe": ffprobe_ok, "ytdlp": ytdlp_ok},
         "has_groq_key": has_key,
+        "groq_env_names": groq_var_names,
     }
 
 
