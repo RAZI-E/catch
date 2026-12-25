@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Sparkles, X } from "lucide-react";
+import { Check, Loader2, Sparkles, X } from "lucide-react";
 import {
   BillingInterval,
   CORE_VALUE_RULE,
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 interface PricingModalProps {
   isOpen: boolean;
   currentTier?: PlanTier;
+  loadingTier?: PlanTier | null;
   onClose: () => void;
   onSelectPlan?: (tier: PlanTier, interval: BillingInterval) => void;
 }
@@ -23,6 +24,7 @@ interface PricingModalProps {
 export function PricingModal({
   isOpen,
   currentTier = "free",
+  loadingTier = null,
   onClose,
   onSelectPlan,
 }: PricingModalProps) {
@@ -198,10 +200,10 @@ export function PricingModal({
                 {/* Action button */}
                 <button
                   type="button"
-                  disabled={isCurrent}
+                  disabled={isCurrent || loadingTier !== null}
                   onClick={() => onSelectPlan?.(plan.id, interval)}
                   className={cn(
-                    "mt-6 w-full h-10 rounded-full text-[13px] font-semibold transition-all duration-150 cursor-pointer",
+                    "mt-6 w-full h-10 rounded-full text-[13px] font-semibold transition-all duration-150 cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-65",
                     isCurrent
                       ? "bg-recessed dark:bg-white/[0.06] text-text-tertiary cursor-default"
                       : isFeatured
@@ -209,7 +211,16 @@ export function PricingModal({
                       : "bg-recessed hover:bg-hover dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-text"
                   )}
                 >
-                  {isCurrent ? "Current plan" : plan.id === "free" ? "Start Starter" : `Choose ${plan.name}`}
+                  {loadingTier === plan.id && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {isCurrent
+                      ? "Current plan"
+                      : loadingTier === plan.id
+                      ? "Opening checkout…"
+                      : plan.id === "free"
+                      ? "Start Starter"
+                      : `Choose ${plan.name}`}
+                  </span>
                 </button>
               </div>
             );

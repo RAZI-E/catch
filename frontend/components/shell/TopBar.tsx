@@ -11,6 +11,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { ShortcutsPopover } from "@/components/shortcuts-popover";
 import { SettingsModal } from "@/components/desktop/SettingsModal";
 import { ExportDrawer } from "@/components/export-drawer";
+import { AccountMenu, type AuthUser } from "@/components/auth/AccountMenu";
 import { CreditPill } from "@/components/billing/CreditPill";
 import { PricingModal } from "@/components/billing/PricingModal";
 import type { PlanTier } from "@/lib/billing/plans";
@@ -29,20 +30,25 @@ function TopBarContent() {
   const [isPricingOpen, setIsPricingOpen] = useState(false);
   const [entitlementTier, setEntitlementTier] = useState<PlanTier>("free");
   const [creditsRemaining, setCreditsRemaining] = useState<number>(90);
-  const [isStartingCheckout, setIsStartingCheckout] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [loadingTier, setLoadingTier] = useState<PlanTier | null>(null);
 
   const handleSelectPlan = async (tier: PlanTier, billingInterval: "monthly" | "annual") => {
     if (tier === "free") {
       setIsPricingOpen(false);
       return;
     }
-    if (isStartingCheckout) return;
-    setIsStartingCheckout(true);
+    if (loadingTier !== null) return;
+    setLoadingTier(tier);
     try {
       const res = await apiFetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tier, interval: billingInterval }),
+        body: JSON.stringify({
+          tier,
+          interval: billingInterval,
+          ...(authUser?.email ? { email: authUser.email } : {}),
+        }),
       });
       const data = await safeJson(res);
       if (!res.ok) {
@@ -51,15 +57,22 @@ function TopBarContent() {
       if (data?.checkout_url) {
         window.open(data.checkout_url, "_blank", "noopener,noreferrer");
         toast.success(`Opened Paddle Checkout for ${tier === "pro" ? "Pro" : "Studio"}`);
+        setIsPricingOpen(false);
       } else {
         toast.error("No checkout URL returned by Paddle.");
       }
     } catch (err: any) {
       toast.error(err?.message || "Could not start Paddle Checkout");
     } finally {
-      setIsStartingCheckout(false);
+      setLoadingTier(null);
     }
   };
+
+  useEffect(() => {
+    const onOpenPricing = () => setIsPricingOpen(true);
+    window.addEventListener("catch:open-pricing", onOpenPricing);
+    return () => window.removeEventListener("catch:open-pricing", onOpenPricing);
+  }, []);
   const [platform, setPlatform] = useState<string | null>(null);
 
   useEffect(() => {
@@ -285,6 +298,13 @@ function TopBarContent() {
             <Settings className="w-4 h-4" />
           </button>
 
+          {/* Google Account Login Icon */}
+          <AccountMenu
+            onUserChange={setAuthUser}
+            tierLabel={entitlementTier === "free" ? "Starter" : entitlementTier === "pro" ? "Pro" : "Studio"}
+            onOpenPricing={() => setIsPricingOpen(true)}
+          />
+
           <WindowControls />
         </div>
       </header>
@@ -297,6 +317,7 @@ function TopBarContent() {
       <PricingModal
         isOpen={isPricingOpen}
         currentTier={entitlementTier}
+        loadingTier={loadingTier}
         onClose={() => setIsPricingOpen(false)}
         onSelectPlan={handleSelectPlan}
       />

@@ -652,6 +652,12 @@ def health():
     ffprobe_ok = bool(shutil.which("ffprobe"))
     ytdlp_ok = bool(shutil.which("yt-dlp"))
     has_key = bool(resolve_groq_api_key(None))
+    has_google = bool(os.getenv("GOOGLE_CLIENT_ID", "").strip() and os.getenv("GOOGLE_CLIENT_SECRET", "").strip())
+    has_paddle = bool(
+        os.getenv("PADDLE_API_KEY", "").strip()
+        and os.getenv("PADDLE_PRICE_PRO_MONTHLY", "").strip()
+        and os.getenv("PADDLE_PRICE_STUDIO_MONTHLY", "").strip()
+    )
     groq_var_names = sorted(k for k in os.environ.keys() if "GROQ" in k.upper() or "GROK" in k.upper())
     return {
         "status": "ready" if ffmpeg_ok else "degraded",
@@ -662,8 +668,205 @@ def health():
         "database": True,
         "binaries": {"ffmpeg": ffmpeg_ok, "ffprobe": ffprobe_ok, "ytdlp": ytdlp_ok},
         "has_groq_key": has_key,
+        "has_google_oauth": has_google,
+        "has_paddle_config": has_paddle,
+        "paddle_env": os.getenv("PADDLE_ENV", "sandbox").strip().lower(),
         "groq_env_names": groq_var_names,
     }
+
+
+# ---------------------------------------------------------------------------
+# Google OAuth (Stateless HMAC-signed session tokens)
+# ---------------------------------------------------------------------------
+
+def _auth_secret() -> bytes:
+    raw = (
+        os.getenv("AUTH_SESSION_SECRET")
+        or os.getenv("GOOGLE_CLIENT_SECRET")
+        or os.getenv("PADDLE_WEBHOOK_SECRET")
+        or "catch-studio-dev-secret-change-me"
+    )
+    return raw.encode("utf-8")
+
+
+def _b64url_encode(data: bytes) -> str:
+    import base64
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _b64url_decode(data: str) -> bytes:
+    import base64
+    pad = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + pad)
+
+
+def _sign_token(payload: Dict[str, Any]) -> str:
+    import hmac as _hmac
+    body = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = _b64url_encode(_hmac.new(_auth_secret(), body.encode("ascii"), hashlib.sha256).digest())
+    return f"{body}.{sig}"
+
+
+def _verify_token(token: str) -> Optional[Dict[str, Any]]:
+    import hmac as _hmac
+    if not token or "." not in token:
+        return None
+    try:
+        body, sig = token.split(".", 1)
+        expected = _b64url_encode(_hmac.new(_auth_secret(), body.encode("ascii"), hashlib.sha256).digest())
+        if not _hmac.compare_digest(expected, sig):
+            return None
+        payload = json.loads(_b64url_decode(body).decode("utf-8"))
+        if payload.get("exp") and time.time() > float(payload["exp"]):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def _is_safe_redirect_url(url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").lower()
+        allowed_hosts = {"catch.lavaithan.com", "localhost", "127.0.0.1"}
+        public_app = os.getenv("PUBLIC_APP_URL", "").strip()
+        if public_app:
+            p_host = (urlparse(public_app).hostname or "").lower()
+            if p_host:
+                allowed_hosts.add(p_host)
+        return host in allowed_hosts or host.endswith(".vercel.app")
+    except Exception:
+        return False
+
+
+def _google_callback_url(request: Request) -> str:
+    explicit = os.getenv("GOOGLE_OAUTH_CALLBACK_URL", "").strip()
+    if explicit:
+        return explicit
+    return str(request.base_url).rstrip("/") + "/api/auth/google/callback"
+
+
+@app.get("/api/auth/google/start")
+def auth_google_start(request: Request, redirect_to: Optional[str] = Query(default=None)):
+    from urllib.parse import urlencode
+    from fastapi.responses import RedirectResponse
+
+    default_target = os.getenv("PUBLIC_APP_URL", "https://catch.lavaithan.com").strip() or "https://catch.lavaithan.com"
+    target = redirect_to if (redirect_to and _is_safe_redirect_url(redirect_to)) else default_target
+
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        sep = "&" if "?" in target else "?"
+        return RedirectResponse(url=f"{target}{sep}auth_error=not_configured", status_code=302)
+
+    state = _sign_token({"r": target, "n": uuid.uuid4().hex, "exp": time.time() + 600})
+    params = urlencode({
+        "client_id": client_id,
+        "redirect_uri": _google_callback_url(request),
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    })
+    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+
+
+@app.get("/api/auth/google/callback")
+def auth_google_callback(
+    request: Request,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+):
+    import urllib.request
+    from urllib.parse import urlencode
+    from fastapi.responses import RedirectResponse
+
+    default_target = os.getenv("PUBLIC_APP_URL", "https://catch.lavaithan.com").strip() or "https://catch.lavaithan.com"
+    state_payload = _verify_token(state or "")
+    target = state_payload.get("r") if (state_payload and _is_safe_redirect_url(str(state_payload.get("r", "")))) else default_target
+    sep = "&" if "?" in target else "?"
+
+    if error or not code or not state_payload:
+        return RedirectResponse(url=f"{target}{sep}auth_error=cancelled", status_code=302)
+
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        return RedirectResponse(url=f"{target}{sep}auth_error=not_configured", status_code=302)
+
+    try:
+        token_data = urlencode({
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": _google_callback_url(request),
+            "grant_type": "authorization_code",
+        }).encode("utf-8")
+        token_req = urllib.request.Request(
+            "https://oauth2.googleapis.com/token",
+            data=token_data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(token_req, timeout=15) as resp:
+            tokens = json.loads(resp.read().decode("utf-8"))
+        access_token = tokens.get("access_token")
+        if not access_token:
+            raise ValueError("Missing access_token")
+
+        userinfo_req = urllib.request.Request(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        with urllib.request.urlopen(userinfo_req, timeout=15) as resp:
+            profile = json.loads(resp.read().decode("utf-8"))
+
+        user_payload = {
+            "id": str(profile.get("sub") or ""),
+            "email": str(profile.get("email") or ""),
+            "name": str(profile.get("name") or profile.get("given_name") or ""),
+            "picture": str(profile.get("picture") or ""),
+            "exp": time.time() + 60 * 60 * 24 * 30,
+        }
+        session_token = _sign_token(user_payload)
+        return RedirectResponse(url=f"{target}{sep}auth_token={session_token}", status_code=302)
+    except Exception:
+        return RedirectResponse(url=f"{target}{sep}auth_error=oauth_failed", status_code=302)
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    auth_hdr = request.headers.get("authorization", "")
+    token = ""
+    if auth_hdr.lower().startswith("bearer "):
+        token = auth_hdr[7:].strip()
+    if not token:
+        token = request.cookies.get("catch_auth_token", "").strip()
+    payload = _verify_token(token)
+    if not payload or not payload.get("email"):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return {
+        "authenticated": True,
+        "user": {
+            "id": payload.get("id", ""),
+            "email": payload.get("email", ""),
+            "name": payload.get("name", ""),
+            "picture": payload.get("picture", ""),
+        },
+    }
+
+
+@app.post("/api/auth/logout")
+def auth_logout():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("catch_auth_token")
+    return resp
 
 
 def _get_billing_state() -> Dict[str, Any]:
@@ -1109,7 +1312,12 @@ def api_get_settings():
 
 @app.post("/api/settings")
 def api_save_settings(payload: Dict[str, Any]):
-    return save_settings(payload)
+    # Never allow client settings updates to tamper with billing/entitlement state.
+    safe_payload = {
+        k: v for k, v in (payload or {}).items()
+        if not str(k).startswith("billing_")
+    }
+    return save_settings(safe_payload)
 
 
 @app.post("/api/cache/clear")

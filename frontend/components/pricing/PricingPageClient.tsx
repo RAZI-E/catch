@@ -1,8 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, Check, Loader2, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 import type { Paddle } from "@paddle/paddle-js";
+import { apiFetch, safeJson } from "@/lib/api";
+import {
+  ORDERED_PLANS,
+  PRO_ANCHOR_COPY,
+  REFUND_GUARANTEE_COPY,
+  UNIT_PRICE_STUDIO_MONTHLY,
+  type PlanTier,
+} from "@/lib/billing/plans";
 import { getPaddleInstance, sanitizeCountryCode } from "@/lib/paddle/client";
 import { TIERS, type BillingCycle, type Tier } from "@/lib/paddle/tiers";
 import { cn } from "@/lib/utils";
@@ -24,32 +34,83 @@ export function PricingPageClient({
   countryCode,
   customerEmail,
 }: PricingPageClientProps) {
+  const router = useRouter();
   const [cycle, setCycle] = useState<BillingCycle>("year");
   const [paddle, setPaddle] = useState<Paddle | null>(null);
   const [prices, setPrices] = useState<Record<string, PricePreviewEntry>>({});
   const [isLoadingPrices, setIsLoadingPrices] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resolvedCountry, setResolvedCountry] = useState<string | null>(null);
+  const [useBackendCheckout, setUseBackendCheckout] = useState(false);
+  const [loadingPlan, setLoadingPlan] = useState<PlanTier | null>(null);
 
-  // Initialize Paddle.js strictly from env vars (fails loudly if unset)
+  const hasClientPaddleConfig = Boolean(
+    process.env.NEXT_PUBLIC_PADDLE_ENV?.trim() &&
+      process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim() &&
+      TIERS.some((t) => Boolean(t.priceId.month || t.priceId.year))
+  );
+
+  // Initialize Paddle.js when client-side vars are configured; otherwise fall back cleanly
+  // to Catch Studio's server-side Paddle Checkout API so /pricing always works.
   useEffect(() => {
+    if (!hasClientPaddleConfig) {
+      setUseBackendCheckout(true);
+      setIsLoadingPrices(false);
+      return;
+    }
     let active = true;
     getPaddleInstance()
       .then((instance) => {
         if (active) setPaddle(instance);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (active) {
-          setErrorMsg(
-            err instanceof Error ? err.message : "Failed to initialize Paddle Checkout."
-          );
+          setUseBackendCheckout(true);
           setIsLoadingPrices(false);
         }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasClientPaddleConfig]);
+
+  const handleBackendCheckout = async (tier: PlanTier) => {
+    if (tier === "free") {
+      router.push("/");
+      return;
+    }
+    if (loadingPlan !== null) return;
+    setLoadingPlan(tier);
+    setErrorMsg(null);
+    try {
+      const interval = cycle === "year" ? "annual" : "monthly";
+      const res = await apiFetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tier,
+          interval,
+          ...(customerEmail ? { email: customerEmail } : {}),
+        }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) {
+        throw new Error(data?.detail || `Checkout failed (HTTP ${res.status})`);
+      }
+      if (data?.checkout_url) {
+        window.open(data.checkout_url, "_blank", "noopener,noreferrer");
+        toast.success(`Opened Paddle Checkout for ${tier === "pro" ? "Pro" : "Studio"}`);
+      } else {
+        throw new Error("No checkout URL returned by Paddle.");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not start Paddle Checkout.";
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setLoadingPlan(null);
+    }
+  };
 
   // Fetch country-localized totals via Paddle.PricePreview() (no frontend price math)
   useEffect(() => {
@@ -199,7 +260,111 @@ export function PricingPageClient({
 
         {/* 3-Tier Cards */}
         <div className="mt-10 w-full grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-          {TIERS.map((tier) => {
+          {useBackendCheckout
+            ? ORDERED_PLANS.map((plan) => {
+                const displayPrice =
+                  cycle === "year" ? plan.annualMonthlyUsd : plan.monthlyUsd;
+                const isFeatured = Boolean(plan.featured);
+                const isBusy = loadingPlan === plan.id;
+
+                return (
+                  <div
+                    key={plan.id}
+                    className={cn(
+                      "rounded-[22px] border p-6 flex flex-col justify-between transition-all",
+                      isFeatured
+                        ? "border-primary/45 bg-gradient-to-b from-primary/[0.09] via-primary/[0.03] to-card dark:from-primary/[0.14] dark:via-primary/[0.05] dark:to-white/[0.02] shadow-[0_14px_40px_rgba(109,74,255,0.14)]"
+                        : "border-line dark:border-white/[0.08] bg-card dark:bg-white/[0.03]"
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-text">
+                          {plan.name}
+                        </h2>
+                        {isFeatured && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-primary text-white text-[10.5px] font-semibold">
+                            Popular
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-5 min-h-[58px] flex flex-col justify-center">
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-[36px] font-semibold tracking-[-0.035em] text-text tabular-nums leading-none">
+                            ${displayPrice % 1 === 0 ? displayPrice : displayPrice.toFixed(2)}
+                          </span>
+                          <span className="text-[13px] text-text-tertiary font-medium">
+                            /mo
+                          </span>
+                        </div>
+                        {cycle === "year" && plan.annualTotalUsd > 0 ? (
+                          <span className="text-[11.5px] text-text-tertiary mt-1.5 tabular-nums">
+                            ${plan.annualTotalUsd}/yr billed annually
+                          </span>
+                        ) : plan.id === "free" ? (
+                          <span className="text-[11.5px] text-text-tertiary mt-1.5">
+                            Free forever · 90 min included
+                          </span>
+                        ) : plan.id === "pro" ? (
+                          <span className="text-[11.5px] text-primary font-medium mt-1.5">
+                            {PRO_ANCHOR_COPY}
+                          </span>
+                        ) : (
+                          <span className="text-[11.5px] text-emerald-500 dark:text-emerald-400 font-medium mt-1.5">
+                            {UNIT_PRICE_STUDIO_MONTHLY}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="h-px bg-line dark:bg-white/[0.07] my-5" />
+
+                      <ul className="space-y-2.5">
+                        {plan.highlights.map((feature) => (
+                          <li
+                            key={feature}
+                            className="flex items-start gap-2.5 text-[13px] text-text-secondary leading-snug"
+                          >
+                            <span
+                              className={cn(
+                                "w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5",
+                                isFeatured
+                                  ? "bg-primary/20 text-primary"
+                                  : "bg-recessed dark:bg-white/[0.08] text-text-secondary"
+                              )}
+                            >
+                              <Check className="w-2.5 h-2.5" strokeWidth={2.75} />
+                            </span>
+                            <span>{feature}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={loadingPlan !== null}
+                      onClick={() => void handleBackendCheckout(plan.id)}
+                      className={cn(
+                        "mt-7 w-full h-11 rounded-full text-[13.5px] font-semibold transition-all cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-55",
+                        isFeatured
+                          ? "bg-primary hover:bg-primary-hover text-white shadow-[0_6px_20px_rgba(109,74,255,0.35)]"
+                          : "bg-recessed hover:bg-hover dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-text"
+                      )}
+                    >
+                      {isBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>
+                        {isBusy
+                          ? "Opening checkout…"
+                          : plan.id === "free"
+                          ? "Start Starter"
+                          : `Subscribe to ${plan.name}`}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })
+            : TIERS.map((tier) => {
             const priceId = tier.priceId[cycle];
             const preview = priceId ? prices[priceId] : undefined;
             const isFeatured = Boolean(tier.featured);
@@ -299,6 +464,9 @@ export function PricingPageClient({
             );
           })}
         </div>
+        <p className="mt-8 text-[12px] text-text-tertiary text-center">
+          {REFUND_GUARANTEE_COPY} · Cancel anytime · No API keys required
+        </p>
       </div>
     </main>
   );
