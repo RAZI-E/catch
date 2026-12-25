@@ -505,23 +505,44 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
       const clipDuration = Math.round((currentOut - currentIn) * 10) / 10;
 
       try {
-        const res = await apiFetch("/api/download", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            videoId,
-            kind: "clip",
-            title: clip.title,
-            resolution: q,
-            start: currentIn,
-            end: currentOut,
-            layout: "native",
-            burnCaptions: false,
-            burnHeadline: false,
-            loudnorm,
-            autoDelete: true,
-          }),
-        });
+        const requestExport = () =>
+          apiFetch("/api/download", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              videoId,
+              kind: "clip",
+              title: clip.title,
+              resolution: q,
+              start: currentIn,
+              end: currentOut,
+              layout: "native",
+              burnCaptions: false,
+              burnHeadline: false,
+              loudnorm,
+              autoDelete: true,
+            }),
+          });
+
+        let res = await requestExport();
+        // If the server only received lightweight audio for fast clip finding (or restarted),
+        // seamlessly attach the full source video from IndexedDB so the export has FULL VIDEO + AUDIO!
+        if (res.status === 404 && videoId.startsWith("local_")) {
+          const localBlob = await getLocalVideoBlob(videoId);
+          if (localBlob && localBlob.type.startsWith("video/")) {
+            toast.info("Preparing full-resolution video for export…");
+            const safeSrcName = `${(analysis?.meta?.title || videoId).replace(/[\\/:*?"<>|]/g, "_")}.mp4`;
+            const fd = new FormData();
+            fd.append("file", new File([localBlob], safeSrcName, { type: localBlob.type || "video/mp4" }));
+            const attachRes = await apiFetch(`/api/media/attach?video_id=${encodeURIComponent(videoId)}`, {
+              method: "POST",
+              body: fd,
+            });
+            if (attachRes.ok) {
+              res = await requestExport();
+            }
+          }
+        }
         if (!res.ok) {
           const errData = await safeJson(res).catch(() => ({}));
           throw new Error(errData?.detail || `Export failed (HTTP ${res.status})`);

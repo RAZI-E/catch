@@ -14,6 +14,7 @@ import {
   type LoadTiming,
 } from "@/lib/localLibrary";
 import { captureLocalVideoThumb } from "@/lib/thumbnails";
+import { extractAudioForFastUpload } from "@/lib/audioExtract";
 import { toast } from "sonner";
 import { DiagnosticsModal } from "@/components/desktop/DiagnosticsModal";
 
@@ -732,8 +733,17 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     async (file: File, startedAtMs?: number): Promise<string | null> => {
       const uploadStartedAt = startedAtMs ?? Date.now();
       try {
+        // Extract lightweight mono audio in the browser for 10x–50x faster clip-finding upload!
+        // The FULL original video stays in IndexedDB for preview, thumbnails & full MP4 exports.
+        const extracted = await extractAudioForFastUpload(file);
+        const origTitle = file.name.replace(/\.[^/.]+$/, "") || file.name;
+
         const formData = new FormData();
-        formData.append("file", file);
+        formData.append("file", extracted.file);
+        formData.append("title", origTitle);
+        if (extracted.durationSec > 0) {
+          formData.append("duration", String(Math.round(extracted.durationSec * 10) / 10));
+        }
         if (audienceNiche.trim()) {
           formData.append("audience_niche", audienceNiche.trim());
         }

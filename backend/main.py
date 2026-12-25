@@ -100,6 +100,39 @@ def on_startup():
 # Helpers: Jobs & Cache
 # ---------------------------------------------------------------------------
 
+def _pad_clips_context(
+    clips: List[Dict[str, Any]],
+    video_duration: float,
+    pad_sec: float = 10.0,
+) -> List[Dict[str, Any]]:
+    """
+    Automatically adds context before and after every generated clip (default +10s each side)
+    so setups/questions and conclusions are included without needing to click a button.
+    Preserves original core_start/core_end for timeline visibility.
+    """
+    max_dur = float(video_duration) if video_duration and video_duration > 0 else 0.0
+    out: List[Dict[str, Any]] = []
+    for c in clips or []:
+        if not isinstance(c, dict):
+            continue
+        item = dict(c)
+        orig_start = float(item.get("start") or 0.0)
+        orig_end = float(item.get("end") or orig_start)
+        if item.get("core_start") is None:
+            item["core_start"] = round(orig_start, 2)
+        if item.get("core_end") is None:
+            item["core_end"] = round(orig_end, 2)
+        new_start = max(0.0, orig_start - pad_sec)
+        new_end = orig_end + pad_sec
+        if max_dur > 0:
+            new_end = min(max_dur, new_end)
+        item["start"] = round(new_start, 2)
+        item["end"] = round(max(new_start + 0.5, new_end), 2)
+        item["duration"] = round(item["end"] - item["start"], 2)
+        out.append(item)
+    return out
+
+
 def create_fresh_steps() -> List[Dict[str, Any]]:
     return [
         {"id": "download", "label": "Loading", "status": "pending"},
@@ -459,7 +492,7 @@ def run_analysis_pipeline(
             video_title=meta.get("title"),
             video_description=meta.get("description"),
         )
-        initial_clips = initial_res["clips"]
+        initial_clips = _pad_clips_context(initial_res["clips"], duration, 10.0)
         remaining_chunks = initial_res["remaining_chunks"]
         touch_step(job, "moments", "done")
 
@@ -539,7 +572,7 @@ def run_analysis_pipeline(
                             video_description=meta.get("description"),
                         )
                         if new_clips:
-                            merged_clips.extend(new_clips)
+                            merged_clips.extend(_pad_clips_context(new_clips, duration, 10.0))
                         done_chunks += 1
                     final_analysis["clips"] = merged_clips
                     final_analysis["scan_status"] = {
@@ -1104,6 +1137,8 @@ async def upload_local_video(
     content_type = (request.headers.get("content-type") or "").lower()
     upload_file: Optional[UploadFile] = None
     orig_name = filename or "upload.mp4"
+    custom_title: Optional[str] = None
+    custom_duration: float = 0.0
     niche = audience_niche
     gkey = groq_key
 
@@ -1117,6 +1152,13 @@ async def upload_local_video(
             niche = str(form.get("audience_niche"))
         if form.get("groq_key"):
             gkey = str(form.get("groq_key"))
+        if form.get("title"):
+            custom_title = str(form.get("title")).strip()
+        if form.get("duration"):
+            try:
+                custom_duration = max(0.0, float(str(form.get("duration"))))
+            except Exception:
+                custom_duration = 0.0
 
     api_key = resolve_groq_api_key(gkey)
     if not api_key:
@@ -1148,13 +1190,13 @@ async def upload_local_video(
         if not dest.is_file() or dest.stat().st_size == 0:
             raise HTTPException(status_code=400, detail="Uploaded file was empty.")
 
-    title = Path(orig_name).stem
+    title = custom_title or Path(orig_name).stem
     meta = {
         "id": video_id,
         "url": f"local://{video_id}",
         "title": title,
         "channel": "Local file",
-        "duration": 0.0,
+        "duration": custom_duration,
         "thumbnail": f"/api/thumb?video={video_id}&t=2",
     }
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1229,6 +1271,48 @@ def stream_video(request: Request, video: str = Query(...)):
     if not p:
         raise HTTPException(status_code=404, detail="Video file not cached locally yet.")
     return range_requests_response(request, p, content_type="video/mp4")
+
+
+@app.post("/api/media/attach")
+async def attach_source_video(request: Request, video_id: str = Query(...)):
+    """
+    Attaches the full source video on-demand strictly for MP4 clip export
+    after an ultra-fast audio-only clip-finding upload.
+    """
+    vid = video_id.strip()
+    if not vid:
+        raise HTTPException(status_code=400, detail="Missing video_id.")
+    content_type = (request.headers.get("content-type") or "").lower()
+    upload_file: Optional[UploadFile] = None
+    orig_name = "source.mp4"
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        raw_f = form.get("file")
+        if hasattr(raw_f, "filename") and hasattr(raw_f, "file"):
+            upload_file = raw_f  # type: ignore[assignment]
+            orig_name = raw_f.filename or orig_name  # type: ignore[attr-defined]
+    ext = Path(orig_name).suffix.lower() or ".mp4"
+    if ext not in VIDEO_EXTS:
+        ext = ".mp4"
+    work_dir = WORK_DIR / vid
+    work_dir.mkdir(parents=True, exist_ok=True)
+    dest = work_dir / f"source{ext}"
+    if upload_file is not None:
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(upload_file.file, out, length=512 * 1024)
+        try:
+            upload_file.file.close()
+        except Exception:
+            pass
+    else:
+        with open(dest, "wb") as out:
+            async for chunk in request.stream():
+                if chunk:
+                    out.write(chunk)
+    if not dest.is_file() or dest.stat().st_size == 0:
+        raise HTTPException(status_code=400, detail="Attached video was empty.")
+    _ensure_local_playback_mp4(vid, dest)
+    return {"ok": True, "video_id": vid, "path": dest.name}
 
 
 @app.api_route("/api/media/{video_id}", methods=["GET", "HEAD"])
