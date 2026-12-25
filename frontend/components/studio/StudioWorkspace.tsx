@@ -743,7 +743,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
 
   if (isLoading || isRunning) {
     const steps = activeJob?.steps || [
-      { id: "download", label: "Downloading", status: "running" },
+      { id: "download", label: "Loading", status: "running" },
       { id: "transcribe", label: "Transcribing audio", status: "pending" },
       { id: "moments", label: "Finding viral moments", status: "pending" },
     ];

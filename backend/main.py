@@ -101,7 +101,7 @@ def on_startup():
 
 def create_fresh_steps() -> List[Dict[str, Any]]:
     return [
-        {"id": "download", "label": "Downloading", "status": "pending"},
+        {"id": "download", "label": "Loading", "status": "pending"},
         {"id": "audio", "label": "Extracting audio", "status": "pending"},
         {"id": "transcribe", "label": "Transcribing", "status": "pending"},
         {"id": "moments", "label": "Finding moments", "status": "pending"},
