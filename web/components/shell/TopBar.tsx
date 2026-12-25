@@ -6,7 +6,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Activity, Download, Loader2, LogOut, Settings, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { Brand } from "@/components/shell/Brand";
-import { UrlField } from "@/components/shell/UrlField";
 import { ThemeToggleMenu } from "@/components/shell/ThemeToggleMenu";
 import { WindowControls } from "@/components/shell/WindowControls";
 import { ShortcutsPopover } from "@/components/shortcuts-popover";
@@ -239,16 +238,6 @@ function TopBarContent() {
             </Link>
           </nav>
         </div>
-
-        {/* Center: URL field (variant="bar") - shown in App View */}
-        {!isLandingView && (
-          <div
-            className="hidden md:flex flex-1 max-w-[560px] mx-auto items-center justify-center"
-            style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-          >
-            <UrlField variant="bar" />
-          </div>
-        )}
 
         {/* Right Side Controls: Exports Popover + Teach Catch + Doctor + Theme + Settings + Window Controls */}
         <div
