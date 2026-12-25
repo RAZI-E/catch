@@ -307,16 +307,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Always open Paddle Checkout overlay RIGHT HERE on the same page (no duplicate /pricing redirect!)
       if (txId) {
-        const hasClientToken = Boolean(
-          process.env.NEXT_PUBLIC_PADDLE_ENV?.trim() &&
-            process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim()
-        );
-        if (!hasClientToken) {
+        const clientToken = process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim();
+        const envFromServer =
+          data?.environment === "production" ? "production" : "sandbox";
+        if (!clientToken) {
           throw new Error(
-            "Paddle Checkout token is missing. Add NEXT_PUBLIC_PADDLE_ENV and NEXT_PUBLIC_PADDLE_CLIENT_TOKEN in Vercel -> Settings -> Environment Variables and redeploy."
+            "NEXT_PUBLIC_PADDLE_CLIENT_TOKEN is missing from this Vercel build. Add it under Settings -> Environment Variables (check Production) and redeploy."
           );
         }
-        const paddle = await getPaddleInstance();
+        const paddle = await getPaddleInstance(envFromServer);
         setIsPricingOpen(false);
         paddle.Checkout.open({
           transactionId: txId,

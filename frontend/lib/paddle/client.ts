@@ -12,8 +12,8 @@ export interface PaddleConfig {
  * Fails loudly if either variable is missing or invalid so the app never
  * silently defaults to the wrong Paddle environment or account.
  */
-export function getPaddleConfig(): PaddleConfig {
-  const rawEnv = process.env.NEXT_PUBLIC_PADDLE_ENV?.trim();
+export function getPaddleConfig(envOverride?: Environments): PaddleConfig {
+  const rawEnv = (process.env.NEXT_PUBLIC_PADDLE_ENV?.trim() || envOverride || "").trim();
   const token = process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim();
 
   if (!rawEnv) {
@@ -28,12 +28,12 @@ export function getPaddleConfig(): PaddleConfig {
   }
   if (!token) {
     throw new Error(
-      "Missing NEXT_PUBLIC_PADDLE_CLIENT_TOKEN. Set your Paddle client-side token in your environment."
+      "Missing NEXT_PUBLIC_PADDLE_CLIENT_TOKEN in this Vercel build. Make sure it is added under Production and redeploy."
     );
   }
   if (rawEnv === "sandbox" && !token.startsWith("test_")) {
     throw new Error(
-      "NEXT_PUBLIC_PADDLE_ENV is 'sandbox' but NEXT_PUBLIC_PADDLE_CLIENT_TOKEN does not start with 'test_'."
+      "Paddle environment is 'sandbox' but NEXT_PUBLIC_PADDLE_CLIENT_TOKEN does not start with 'test_'."
     );
   }
 
@@ -53,13 +53,13 @@ export function sanitizeCountryCode(raw?: string | null): string | undefined {
   return code;
 }
 
-export async function getPaddleInstance(): Promise<Paddle> {
+export async function getPaddleInstance(envOverride?: Environments): Promise<Paddle> {
   if (typeof window === "undefined") {
     throw new Error("Paddle.js can only be initialized in the browser.");
   }
 
   if (!paddlePromise) {
-    const { environment, token } = getPaddleConfig();
+    const { environment, token } = getPaddleConfig(envOverride);
     paddlePromise = initializePaddle({
       environment,
       token,
