@@ -241,12 +241,16 @@ def _ensure_local_playback_mp4(video_id: str, source_media: Path) -> Path:
     if out_mp4.is_file() and out_mp4.stat().st_size > 10_000:
         return out_mp4
     if source_media.suffix.lower() == ".mp4":
-        shutil.copy2(source_media, out_mp4)
+        try:
+            # Zero-copy instant hardlink on same filesystem (avoids duplicating huge MP4s)
+            os.link(source_media, out_mp4)
+        except Exception:
+            shutil.copy2(source_media, out_mp4)
         return out_mp4
     ffmpeg = get_ffmpeg_command()
     cmd = [
         ffmpeg, "-y", "-i", str(source_media),
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         str(out_mp4),
     ]
@@ -361,12 +365,20 @@ def run_analysis_pipeline(
             if not source_media:
                 raise RuntimeError("Local uploaded media file could not be found.")
 
-            playback_media = (
-                _ensure_local_playback_mp4(video_id, source_media)
-                if source_media.suffix.lower() in VIDEO_EXTS
-                else source_media
-            )
-            dur = probe_duration(playback_media if playback_media.is_file() else source_media)
+            # For MP4s, instant hardlink; for non-MP4s, transcode playback copy in parallel
+            # so audio extraction -> Whisper -> clip finding starts IMMEDIATELY with zero wait!
+            if source_media.suffix.lower() == ".mp4":
+                playback_media = _ensure_local_playback_mp4(video_id, source_media)
+            elif source_media.suffix.lower() in VIDEO_EXTS:
+                threading.Thread(
+                    target=_ensure_local_playback_mp4,
+                    args=(video_id, source_media),
+                    daemon=True,
+                ).start()
+                playback_media = source_media
+            else:
+                playback_media = source_media
+            dur = probe_duration(source_media)
             if not meta:
                 meta = {
                     "id": video_id,
@@ -380,7 +392,7 @@ def run_analysis_pipeline(
                 meta["duration"] = dur
             job["meta"] = meta
             save_job(job)
-            source_audio = playback_media if playback_media.is_file() else source_media
+            source_audio = source_media
             touch_step(job, "download", "done")
             update_job_status(job_id, status="running", current_step="audio", progress=0.25)
         else:
@@ -861,16 +873,15 @@ async def upload_local_video(
     work_dir.mkdir(parents=True, exist_ok=True)
     dest = work_dir / f"source{ext}"
     with open(dest, "wb") as out:
-        shutil.copyfileobj(file.file, out)
+        shutil.copyfileobj(file.file, out, length=4 * 1024 * 1024)
 
-    dur = probe_duration(dest)
     title = Path(orig_name).stem
     meta = {
         "id": video_id,
         "url": f"local://{video_id}",
         "title": title,
         "channel": "Local file",
-        "duration": dur,
+        "duration": 0.0,
         "thumbnail": f"/api/thumb?video={video_id}&t=2",
     }
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
