@@ -11,9 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN useradd -m -u 1000 user
 WORKDIR /app
 
-# Install Python dependencies
+# Install Python dependencies and always pull the newest yt-dlp release
 COPY --chown=user:user requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt && \
+    pip install --no-cache-dir -U yt-dlp
 
 # Copy Catch Studio backend & config (no frontend needed for API-only Space)
 COPY --chown=user:user backend /app/backend

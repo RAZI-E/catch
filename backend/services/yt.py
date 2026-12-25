@@ -3,6 +3,8 @@ import os
 import re
 import shutil
 import subprocess
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +29,22 @@ def extract_video_id(url: str) -> Optional[str]:
 def get_watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
+_yt_rate_lock = threading.Lock()
+_yt_last_request_ts = 0.0
+_YT_MIN_INTERVAL_SEC = 2.5
+
+
+def _wait_for_yt_slot() -> None:
+    """Polite rate limiter spacing yt-dlp requests so bursts don't overwhelm YouTube."""
+    global _yt_last_request_ts
+    with _yt_rate_lock:
+        now = time.monotonic()
+        wait = _YT_MIN_INTERVAL_SEC - (now - _yt_last_request_ts)
+        if wait > 0:
+            time.sleep(wait)
+        _yt_last_request_ts = time.monotonic()
+
+
 def _base_ytdlp_cmd() -> List[str]:
     cmd = list(get_ytdlp_command())
     ffmpeg = get_ffmpeg_command()
@@ -36,9 +54,41 @@ def _base_ytdlp_cmd() -> List[str]:
     if js_runtime:
         runtime_name = "deno" if "deno" in Path(js_runtime).stem.lower() else "node"
         cmd.extend(["--js-runtimes", f"{runtime_name}:{js_runtime}"])
-    cmd.extend(["--concurrent-fragments", "5"])
-    cmd.extend(["--buffer-size", "16M"])
+    cmd.extend([
+        "--concurrent-fragments", "4",
+        "--buffer-size", "16M",
+        "--sleep-requests", "1",
+        "--retries", "3",
+        "--fragment-retries", "3",
+        "--retry-sleep", "http:exp=2:15",
+    ])
     return cmd
+
+
+def _run_ytdlp_with_backoff(cmd: List[str], max_attempts: int = 3) -> subprocess.CompletedProcess:
+    """Runs yt-dlp with polite spacing and exponential backoff on transient failures only."""
+    non_retryable = ("AGE_OR_PRIVATE", "UNAVAILABLE", "GEO_BLOCKED", "YOUTUBE_BLOCKED", "HTTP_403_MEDIA", "DRM")
+    last_proc = None
+    delay = 2.5
+    for attempt in range(max_attempts):
+        _wait_for_yt_slot()
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            **get_subprocess_kwargs(),
+        )
+        if proc.returncode == 0:
+            return proc
+        last_proc = proc
+        classified = _classify_ytdlp_error(proc.stderr or "")
+        if any(tag in classified for tag in non_retryable) or attempt == max_attempts - 1:
+            return proc
+        time.sleep(delay)
+        delay = min(delay * 2.0, 15.0)
+    return last_proc  # type: ignore[return-value]
 
 def _classify_ytdlp_error(err: str) -> str:
     err_lower = err.lower()
@@ -48,6 +98,8 @@ def _classify_ytdlp_error(err: str) -> str:
         return "UNAVAILABLE: This video is unavailable on YouTube."
     if "not available in your country" in err_lower or "geo" in err_lower:
         return "GEO_BLOCKED: This video is not available in your region."
+    if "drm" in err_lower:
+        return "DRM_PROTECTED: This video is DRM protected and cannot be downloaded."
     if "sign in" in err_lower or "bot" in err_lower or "confirm you're not a bot" in err_lower:
         return "YOUTUBE_BLOCKED: YouTube blocked this request with a bot challenge. Try again or upload a file."
     if "js runtime" in err_lower or "javascript runtime" in err_lower or "deno" in err_lower:
@@ -173,19 +225,12 @@ def fetch_metadata(url_or_id: str, api_key: Optional[str] = None) -> Dict[str, A
         "-j",
         watch_url,
     ]
-    proc = subprocess.run(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
-        **get_subprocess_kwargs(),
-    )
+    proc = _run_ytdlp_with_backoff(cmd, max_attempts=2)
     if proc.returncode != 0:
         err = proc.stderr.strip()
         classified = _classify_ytdlp_error(err)
         raise RuntimeError(classified)
-    
+
     data = None
     for line in proc.stdout.strip().split("\n"):
         line = line.strip()
@@ -195,10 +240,10 @@ def fetch_metadata(url_or_id: str, api_key: Optional[str] = None) -> Dict[str, A
                 break
             except Exception:
                 continue
-    
+
     if not data or "id" not in data:
         raise RuntimeError("Could not parse video metadata from YouTube.")
-    
+
     duration = float(data.get("duration") or 0.0)
     return {
         "id": data["id"],
@@ -209,6 +254,7 @@ def fetch_metadata(url_or_id: str, api_key: Optional[str] = None) -> Dict[str, A
         "thumbnail": data.get("thumbnail") or f"https://i.ytimg.com/vi/{data['id']}/hqdefault.jpg",
         "description": data.get("description", ""),
     }
+
 
 def download_audio_stream(video_id: str, dest_dir: Path) -> Path:
     """Download pristine highest-quality audio stream of the YouTube video using yt-dlp."""
@@ -221,14 +267,7 @@ def download_audio_stream(video_id: str, dest_dir: Path) -> Path:
         "-o", output_tmpl,
         watch_url,
     ]
-    proc = subprocess.run(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
-        **get_subprocess_kwargs(),
-    )
+    proc = _run_ytdlp_with_backoff(cmd, max_attempts=3)
     if proc.returncode != 0:
         err = proc.stderr.strip()
         raise RuntimeError(f"Audio download failed: {_classify_ytdlp_error(err)}")
