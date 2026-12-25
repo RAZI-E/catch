@@ -9,7 +9,7 @@ import { toast } from "sonner";
 
 import { Analysis, Clip, EditSegment } from "@/lib/types";
 import { apiFetch, safeJson, sendFeedbackEvent } from "@/lib/api";
-import { getLocalAnalysis, saveLocalAnalysis } from "@/lib/localLibrary";
+import { getLocalAnalysis, getLocalVideoBlob, saveLocalAnalysis } from "@/lib/localLibrary";
 import { formatTimestamp, parseTimestamp, elapsedLabel } from "@/lib/time";
 import { useTelemetry } from "@/hooks/use-telemetry";
 import { generateQueryId } from "@/lib/telemetry";
@@ -64,6 +64,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
     activeJobs,
     updateJobAnalysis,
     startJob,
+    uploadLocalFile,
     startBackgroundPoll,
     setExportQueue,
     setIsExportQueueOpen,
@@ -220,6 +221,19 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
         const result = await startJob(videoId, videoUrl, force);
         if (result) {
           setAnalysis(result);
+        } else if (videoId.startsWith("local_")) {
+          // If the server restarted and cleared ephemeral disk, seamlessly re-upload from IndexedDB!
+          const localBlob = await getLocalVideoBlob(videoId);
+          if (localBlob) {
+            const filename = `${(analysis?.meta?.title || videoId).replace(/[\\/:*?"<>|]/g, "_")}.mp4`;
+            const file = new File([localBlob], filename, { type: localBlob.type || "video/mp4" });
+            const newId = await uploadLocalFile(file);
+            if (newId) {
+              router.replace(`/studio?v=${encodeURIComponent(newId)}`);
+              return;
+            }
+          }
+          setErrorMsg("Local uploaded media file could not be found. Please re-upload the video from Library.");
         } else {
           setErrorMsg("We couldn't load this video. Please check the URL or try again.");
         }

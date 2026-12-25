@@ -359,9 +359,11 @@ def run_analysis_pipeline(
                     meta = json.loads(meta_file.read_text(encoding="utf-8")).get("meta")
                 except Exception:
                     meta = None
-            source_candidates = [f for f in work_dir.glob("source.*") if f.is_file()]
-            local_mp4 = MEDIA_DIR / f"{video_id}.mp4"
-            source_media = source_candidates[0] if source_candidates else (local_mp4 if local_mp4.is_file() else None)
+            source_media = _find_video_file(video_id)
+            if not source_media:
+                source_candidates = [f for f in work_dir.glob("source.*") if f.is_file()]
+                local_mp4 = MEDIA_DIR / f"{video_id}.mp4"
+                source_media = source_candidates[0] if source_candidates else (local_mp4 if local_mp4.is_file() else None)
             if not source_media:
                 raise RuntimeError("Local uploaded media file could not be found.")
 
@@ -1033,10 +1035,12 @@ def start_analyze(req: AnalyzeRequest):
         video_id = raw_url[len("local://"):].strip("/")
         if not video_id:
             raise HTTPException(status_code=400, detail="Invalid local video ID.")
-        if not _find_video_file(video_id):
+        cached = get_cached_analysis(video_id)
+        has_tx = bool(cached and (cached.get("words") or cached.get("segments")))
+        if not has_tx and not _find_video_file(video_id):
             raise HTTPException(
                 status_code=404,
-                detail="Local video file is no longer cached on the server.",
+                detail="Local uploaded media file could not be found.",
             )
         api_key = resolve_groq_api_key(req.groq_key)
         if not api_key:

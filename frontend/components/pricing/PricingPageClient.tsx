@@ -44,35 +44,55 @@ export function PricingPageClient({
   const [useBackendCheckout, setUseBackendCheckout] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState<PlanTier | null>(null);
 
-  const hasClientPaddleConfig = Boolean(
+  const hasClientPaddleToken = Boolean(
     process.env.NEXT_PUBLIC_PADDLE_ENV?.trim() &&
-      process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim() &&
-      TIERS.some((t) => Boolean(t.priceId.month || t.priceId.year))
+      process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN?.trim()
   );
+  const hasClientPriceIds = TIERS.some((t) => Boolean(t.priceId.month || t.priceId.year));
 
-  // Initialize Paddle.js when client-side vars are configured; otherwise fall back cleanly
-  // to Catch Studio's server-side Paddle Checkout API so /pricing always works.
+  // Initialize Paddle.js whenever env + client token are present (needed for ?_ptxn= checkout overlays too!)
   useEffect(() => {
-    if (!hasClientPaddleConfig) {
+    const ptxn =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("_ptxn")
+        : null;
+
+    if (!hasClientPaddleToken) {
       setUseBackendCheckout(true);
       setIsLoadingPrices(false);
+      if (ptxn) {
+        setErrorMsg(
+          "To complete Paddle Checkout here, add NEXT_PUBLIC_PADDLE_ENV and NEXT_PUBLIC_PADDLE_CLIENT_TOKEN in Vercel -> Settings -> Environment Variables and redeploy."
+        );
+      }
       return;
     }
+
+    if (!hasClientPriceIds) {
+      setUseBackendCheckout(true);
+      setIsLoadingPrices(false);
+    }
+
     let active = true;
     getPaddleInstance()
       .then((instance) => {
         if (active) setPaddle(instance);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (active) {
           setUseBackendCheckout(true);
           setIsLoadingPrices(false);
+          if (ptxn) {
+            setErrorMsg(
+              err instanceof Error ? err.message : "Could not initialize Paddle Checkout."
+            );
+          }
         }
       });
     return () => {
       active = false;
     };
-  }, [hasClientPaddleConfig]);
+  }, [hasClientPaddleToken, hasClientPriceIds]);
 
   const handleBackendCheckout = async (tier: PlanTier) => {
     if (tier === "free") {
@@ -114,7 +134,7 @@ export function PricingPageClient({
 
   // Fetch country-localized totals via Paddle.PricePreview() (no frontend price math)
   useEffect(() => {
-    if (!paddle) return;
+    if (!paddle || !hasClientPriceIds) return;
 
     const items = TIERS.map((tier) => ({
       priceId: tier.priceId[cycle],
