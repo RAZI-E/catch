@@ -1006,7 +1006,10 @@ def get_thumb(video: str = Query(...), t: float = Query(default=2.0)):
     if not out.is_file():
         ffmpeg = get_ffmpeg_command()
         res = subprocess.run(
-            [ffmpeg, "-y", "-ss", f"{max(0.0, t):.2f}", "-i", str(p), "-vframes", "1", "-q:v", "4", str(out)],
+            [
+                ffmpeg, "-y", "-ss", f"{max(0.0, t):.2f}", "-i", str(p),
+                "-vframes", "1", "-vf", "scale=360:-2", "-q:v", "5", str(out),
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )

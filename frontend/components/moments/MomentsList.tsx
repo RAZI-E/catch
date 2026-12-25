@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Clip, ClipType } from "@/lib/types";
 import { formatClipDuration } from "@/lib/time";
+import { getApiUrl } from "@/lib/api";
 import { getRankPercentile } from "@/lib/heat";
 import { cn } from "@/lib/utils";
 import { MomentCard } from "./MomentCard";
@@ -397,7 +398,7 @@ export function MomentsList({
             const isHovered = clip.id === hoveredClipId;
             const thumbTime = Math.round(clip.start) + 2;
             const thumbUrl = videoId
-              ? `/thumb?video=${encodeURIComponent(videoId)}&t=${thumbTime}`
+              ? getApiUrl(`/thumb?video=${encodeURIComponent(videoId)}&t=${thumbTime}`)
               : undefined;
 
             return (
