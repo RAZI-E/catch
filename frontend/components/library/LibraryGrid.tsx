@@ -97,30 +97,23 @@ export function LibraryGrid() {
       />
 
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Top Local Import Actions + Filters */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={!backendReady || isUploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="h-8 px-3 rounded-lg bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-12 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
-            >
-              {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-              <span>{isUploading ? "Uploading..." : "Upload Videos"}</span>
-            </button>
-          </div>
-          <span className="text-11 text-text-tertiary">
-            Select or drag &amp; drop multiple MP4, MOV, MKV, WebM, MP3, or WAV files to process at once
-          </span>
-        </div>
-
-        {/* Filters & Search */}
+        {/* Filters, Centered Upload Action & Search */}
         <LibraryFilters
           currentFilter={filter}
           onFilterChange={setFilter}
           search={search}
           onSearchChange={setSearch}
+          centerAction={
+            <button
+              type="button"
+              disabled={!backendReady || isUploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-8 px-4 rounded-lg bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-12 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs whitespace-nowrap"
+            >
+              {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              <span>{isUploading ? "Uploading..." : "Upload Videos"}</span>
+            </button>
+          }
         />
 
         {/* Video Grid or Empty State */}
