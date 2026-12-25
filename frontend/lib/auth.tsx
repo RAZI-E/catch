@@ -365,7 +365,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         (mustShowLoginGate || isAuthModalOpen) &&
         createPortal(
           <div
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-2xl p-4 animate-in fade-in duration-150 select-none"
+            style={{ zIndex: 9999 }}
+            className="fixed inset-0 flex items-center justify-center bg-black/70 backdrop-blur-2xl p-5 animate-in fade-in duration-150 select-none"
             onClick={() => {
               if (!mustShowLoginGate) setIsAuthModalOpen(false);
             }}
@@ -375,7 +376,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               aria-modal="true"
               aria-label="Sign in to Catch Studio"
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-[400px] rounded-[26px] bg-panel dark:bg-[#14161E]/95 backdrop-blur-2xl border border-line dark:border-white/[0.12] shadow-[0_32px_90px_rgba(0,0,0,0.45)] p-8 text-center"
+              style={{ width: "100%", maxWidth: 400 }}
+              className="relative rounded-[28px] bg-panel dark:bg-[#13151D] border border-line dark:border-white/[0.12] shadow-[0_30px_90px_rgba(0,0,0,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_32px_100px_rgba(0,0,0,0.75)] px-8 pt-9 pb-8 text-center"
             >
               {!mustShowLoginGate && (
                 <button
@@ -388,30 +390,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 </button>
               )}
 
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-primary/12 border border-primary/25 flex items-center justify-center mb-5">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-primary/12 border border-primary/25 shadow-[0_8px_24px_rgba(109,74,255,0.22)] flex items-center justify-center mb-5">
                 <img src="/clip.png" alt="Catch Studio" className="w-8 h-8 object-contain" />
               </div>
 
-              <h2 className="text-[23px] font-semibold tracking-[-0.03em] text-text">
+              <h2 className="text-[24px] font-semibold tracking-[-0.03em] text-text leading-tight">
                 Welcome to Catch Studio
               </h2>
-              <p className="text-[13.5px] text-text-secondary mt-2 leading-relaxed">
-                Sign in with Google to start finding viral clips and track your credits.
+              <p className="text-[13.5px] text-text-secondary mt-2.5 leading-relaxed max-w-[300px] mx-auto">
+                Sign in with Google to find viral clips and track your credits.
               </p>
 
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={isRedirecting}
-                className="mt-7 w-full h-11 px-4 rounded-full bg-white hover:bg-neutral-50 text-[#1F1F1F] border border-black/15 shadow-sm font-medium text-[14px] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
+                className="mt-7 w-full h-12 px-5 rounded-full bg-white hover:bg-neutral-50 active:scale-[0.99] text-[#1F1F1F] border border-black/10 shadow-[0_4px_16px_rgba(0,0,0,0.18)] font-semibold text-[14px] inline-flex items-center justify-center gap-3 transition-all cursor-pointer disabled:opacity-60"
               >
                 <GoogleLogo className="w-[18px] h-[18px] shrink-0" />
                 <span>{isRedirecting ? "Redirecting to Google…" : "Continue with Google"}</span>
               </button>
 
-              <p className="mt-5 text-[11.5px] text-text-tertiary">
-                90 free minutes included · No credit card required
-              </p>
+              <div className="mt-6 pt-5 border-t border-line dark:border-white/[0.07] flex items-center justify-center gap-2 text-[11.5px] text-text-tertiary">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>90 free minutes included · No credit card required</span>
+              </div>
             </div>
           </div>,
           document.body
@@ -423,7 +426,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAccountModalOpen &&
         createPortal(
           <div
-            className="fixed inset-0 z-[115] flex items-center justify-center bg-black/60 backdrop-blur-xl p-4 animate-in fade-in duration-150 select-none"
+            style={{ zIndex: 9998 }}
+            className="fixed inset-0 flex items-center justify-center bg-black/65 backdrop-blur-xl p-5 animate-in fade-in duration-150 select-none"
             onClick={() => setIsAccountModalOpen(false)}
           >
             <div
@@ -431,19 +435,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               aria-modal="true"
               aria-label="Account and usage"
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-[420px] rounded-[24px] bg-panel dark:bg-[#14161E]/95 backdrop-blur-2xl border border-line dark:border-white/[0.12] shadow-[0_32px_80px_rgba(0,0,0,0.38)] p-6 text-left"
+              style={{ width: "100%", maxWidth: 420 }}
+              className="relative rounded-[28px] bg-panel dark:bg-[#13151D] border border-line dark:border-white/[0.12] shadow-[0_30px_90px_rgba(0,0,0,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_32px_100px_rgba(0,0,0,0.75)] p-6 text-left"
             >
               <button
                 type="button"
                 onClick={() => setIsAccountModalOpen(false)}
                 aria-label="Close account"
-                className="absolute right-4 top-4 w-8 h-8 rounded-full bg-recessed hover:bg-hover dark:bg-white/[0.08] dark:hover:bg-white/[0.14] flex items-center justify-center text-text-secondary hover:text-text transition-colors cursor-pointer"
+                className="absolute right-5 top-5 w-8 h-8 rounded-full bg-recessed hover:bg-hover dark:bg-white/[0.08] dark:hover:bg-white/[0.14] flex items-center justify-center text-text-secondary hover:text-text transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
 
-              <div className="flex items-center gap-3.5 pr-8">
-                <div className="w-12 h-12 rounded-full overflow-hidden bg-primary/15 text-primary ring-2 ring-primary/30 flex items-center justify-center font-semibold text-[18px] shrink-0">
+              {/* Profile Header */}
+              <div className="flex items-center gap-3.5 pr-10">
+                <div className="w-12 h-12 rounded-full overflow-hidden bg-gradient-to-br from-primary to-indigo-500 text-white ring-2 ring-primary/30 flex items-center justify-center font-semibold text-[18px] shrink-0 shadow-sm">
                   {user.picture ? (
                     <img
                       src={user.picture}
@@ -456,35 +462,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-[16px] font-semibold text-text truncate">
+                  <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-text truncate">
                     {user.name || "Catch User"}
                   </h3>
-                  <p className="text-[12.5px] text-text-tertiary truncate">{user.email}</p>
+                  <p className="text-[12.5px] text-text-tertiary truncate mt-0.5">{user.email}</p>
                 </div>
               </div>
 
               {/* Usage / Credits Card */}
               <div className="mt-5 rounded-2xl border border-line dark:border-white/[0.08] bg-recessed/70 dark:bg-white/[0.04] p-4">
-                <div className="flex items-center justify-between text-[12.5px]">
+                <div className="flex items-center justify-between text-[12px]">
                   <span className="font-medium text-text-secondary inline-flex items-center gap-1.5">
                     <Zap className="w-3.5 h-3.5 text-primary" />
                     <span>Current Plan</span>
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-semibold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-semibold">
                     {tierName}
                   </span>
                 </div>
 
                 <div className="mt-3.5 flex items-baseline justify-between">
-                  <span className="text-[24px] font-semibold text-text tabular-nums">
-                    {creditsRemaining} <span className="text-[13px] font-normal text-text-secondary">min left</span>
-                  </span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[30px] font-semibold tracking-[-0.03em] text-text tabular-nums leading-none">
+                      {creditsRemaining}
+                    </span>
+                    <span className="text-[13px] font-medium text-text-secondary">min left</span>
+                  </div>
                   <span className="text-[11.5px] text-text-tertiary tabular-nums">
                     {creditsUsed} / {creditsTotal} used
                   </span>
                 </div>
 
-                <div className="mt-2.5 h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                <div className="mt-3 h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-300",
@@ -495,14 +504,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
 
-              <div className="mt-5 flex flex-col gap-2">
+              {/* Actions */}
+              <div className="mt-5 flex flex-col gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setIsAccountModalOpen(false);
                     setIsPricingOpen(true);
                   }}
-                  className="w-full h-10 rounded-full bg-primary hover:bg-primary-hover text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-[0_6px_18px_rgba(109,74,255,0.32)]"
+                  className="w-full h-11 rounded-full bg-primary hover:bg-primary-hover text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_6px_20px_rgba(109,74,255,0.35)]"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{entitlementTier === "free" ? "Upgrade Plan" : "Manage Plan & Credits"}</span>
