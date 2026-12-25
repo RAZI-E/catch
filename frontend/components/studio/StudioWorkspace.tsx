@@ -14,6 +14,7 @@ import { formatTimestamp, parseTimestamp, elapsedLabel } from "@/lib/time";
 import { useTelemetry } from "@/hooks/use-telemetry";
 import { generateQueryId } from "@/lib/telemetry";
 import { useAppStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 import { MomentsPanel } from "@/components/studio/MomentsPanel";
@@ -69,6 +70,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
     setExportQueue,
     setIsExportQueueOpen,
   } = useAppStore();
+  const { requireCreditsOrOpenPricing } = useAuth();
 
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -168,6 +170,7 @@ export function StudioWorkspace({ videoId: initialVideoId, initialClipId }: Stud
 
   const loadVideo = useCallback(
     async (force = false) => {
+      if (force && !requireCreditsOrOpenPricing(1)) return;
       setIsLoading(true);
       setErrorMsg(null);
 

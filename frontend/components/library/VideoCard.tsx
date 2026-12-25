@@ -7,6 +7,7 @@ import { Play, Film, MoreVertical, Trash2, RotateCw, ExternalLink, AlertTriangle
 import { RecentItem } from "@/lib/types";
 import { formatTimestamp, formatRelativeTime } from "@/lib/time";
 import { useAppStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { getApiUrl } from "@/lib/api";
 import { captureLocalVideoThumb, getCachedThumb } from "@/lib/thumbnails";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ interface VideoCardProps {
 export function VideoCard({ item }: VideoCardProps) {
   const router = useRouter();
   const { deleteRecentVideo } = useAppStore();
+  const { requireCreditsOrOpenPricing } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [keepLearned, setKeepLearned] = useState(true);
@@ -94,6 +96,7 @@ export function VideoCard({ item }: VideoCardProps) {
     e.preventDefault();
     e.stopPropagation();
     setIsMenuOpen(false);
+    if (!requireCreditsOrOpenPricing(1)) return;
     router.push(`/studio?v=${item.id}&force=true`);
   };
 
